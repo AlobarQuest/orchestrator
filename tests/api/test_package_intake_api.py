@@ -1,9 +1,13 @@
+import json
 import uuid
 from datetime import UTC, datetime
 
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine, text
 
 from tests._support.seeding import SEED_REVISIONS, seed_units_path
+from tests.api.test_lifecycle_api import SYSTEM
+from tests.rotation_proposer import test_reissue_approval as reissue_fixtures
 
 HUMAN = {"X-Alobar-Proxy": "fixture-marker", "X-Alobar-Email": "devon@example.invalid"}
 AUTHORITY = {
@@ -11,6 +15,7 @@ AUTHORITY = {
     "budgets": {"max_attempts": 3, "max_llm_calls": 4},
 }
 NOW = datetime(2026, 7, 5, tzinfo=UTC)
+CONTENT_SENTINEL = "revision-n-1-content-sentinel"
 
 
 def intake_payload(**overrides: object) -> dict[str, object]:
@@ -196,3 +201,53 @@ def test_direct_unit_registration_rejects_package_cli_revision_without_decomposi
 
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "decomposition_approval_required"
+
+
+def test_the_intake_routes_neither_store_nor_return_the_earlier_approvals(
+    db_client: TestClient, migrated_engine: Engine
+) -> None:
+    """A policy-approved reissue's payload states `earlier_approvals`, with revision N-1's whole
+    package as `content` (ADR-0055 amendment 39, fix round 2 on #839), for the work carrier
+    alone. Both intake routes ignore the key: the request model drops it before any service runs,
+    so no table holds it and no response repeats it. The body, with a real package as the
+    content, is far under any limit: the app sets none."""
+    content = {
+        **reissue_fixtures._approved(reissue_fixtures._real_row(reissue_fixtures.OPERATOR)),
+        "title": CONTENT_SENTINEL,
+    }
+    earlier = [{"role": "last_earlier", "revision": 1, "verified": True, "content": content}]
+    registered = db_client.post(
+        "/api/v1/package-intakes",
+        headers=HUMAN,
+        json=intake_payload(earlier_approvals=earlier),
+    )
+    staged = db_client.post(
+        "/api/v1/staged-intakes",
+        headers=SYSTEM,
+        json=intake_payload(
+            idempotency_key="package-intake-staged",
+            package_id="pkg-staged",
+            earlier_approvals=earlier,
+        ),
+    )
+
+    assert (registered.status_code, staged.status_code) == (201, 201)
+    assert len(json.dumps(intake_payload(earlier_approvals=earlier))) < 64 * 1024
+    for response in (registered, staged):
+        assert CONTENT_SENTINEL not in response.text and "earlier_approvals" not in response.text
+    with migrated_engine.connect() as connection:
+        tables = connection.execute(
+            text(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
+            )
+        ).scalars()
+        stored = [
+            row
+            for table in tables
+            for row in connection.execute(
+                text(f'SELECT row_to_json(t)::text FROM "{table}" t')
+            ).scalars()
+        ]
+    assert any("pkg-staged" in row for row in stored), "the scan must see the staged row"
+    assert not [row for row in stored if CONTENT_SENTINEL in row or "earlier_approvals" in row]

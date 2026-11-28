@@ -6,7 +6,7 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -29,6 +29,16 @@ _POLICY_APPROVER_RE: Final = re.compile(r"^policy:[a-z0-9][a-z0-9-]*@v[1-9][0-9]
 _CHAIN_VERIFY_TIMEOUT_SECONDS = 30
 _EXECUTABLE_INTAKE_STATE = "approved"
 _PROTOCOL_FIXTURE_STATE = "closed"
+# An earlier approval's fields as the payload states them, the ones the tip's event is matched on,
+# and the one profile whose later revisions state them. The work carrier's copies are held equal
+# by `tests/work_carrier/test_standing.py`.
+_APPROVAL_FIELDS: Final = ("revision", "approver", "approved_hash", "commit", "event_id")
+_EARLIER_ROLES: Final = ("revision_1", "last_earlier")
+_ROTATION_PROFILE: Final = "non-software-operational"
+# A lineage approval's `commit` is the writer's word until git reads it, so only a full lowercase
+# hash reaches a git argument: anything else (one starting `-` is an option) is refused unread.
+_COMMIT_RE: Final = re.compile(r"^[0-9a-f]{40}$")
+_GIT_READ_TIMEOUT_SECONDS: Final = 30
 
 
 @dataclass(frozen=True)
@@ -114,15 +124,19 @@ def _read_yaml(path: Path) -> dict[str, Any]:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise PackageSourceError(f"could not read {path.name}: {exc}") from exc
+    return _parse_yaml(text, path.name)
+
+
+def _parse_yaml(text: str, name: str) -> dict[str, Any]:
     try:
         docs = list(yaml.load_all(text, Loader=_NoDatesLoader))
     except yaml.YAMLError as exc:
-        raise PackageSourceError(f"invalid YAML in {path.name}: {exc}") from exc
+        raise PackageSourceError(f"invalid YAML in {name}: {exc}") from exc
     if len(docs) != 1:
-        raise PackageSourceError(f"{path.name} must contain exactly one YAML document")
+        raise PackageSourceError(f"{name} must contain exactly one YAML document")
     value = docs[0]
     if not isinstance(value, dict):
-        raise PackageSourceError(f"{path.name} must contain a mapping")
+        raise PackageSourceError(f"{name} must contain a mapping")
     return value
 
 
@@ -411,6 +425,7 @@ def _verify_current_approval(
     approved_hash: str,
     revision: object,
     approval: Mapping[str, Any],
+    chain: Callable[[], list[dict[str, Any]]] | None = None,
 ) -> VerifiedApproval:
     approver = approval.get("approver")
     commit = approval.get("commit")
@@ -429,7 +444,7 @@ def _verify_current_approval(
     if not sibling_verification:
         raise _approval_refused("intent-packages verify-approval failed")
     return _verified_approval_from_events(
-        _verified_package_approval_events(),
+        (chain or _verified_package_approval_events)(),
         package_id=package_id,
         approved_hash=approved_hash,
         revision=revision,
@@ -437,6 +452,143 @@ def _verify_current_approval(
         commit=commit,
         event_id=event_id,
     )
+
+
+class _ChainRead:
+    """The verified chain's events, read once per emitted payload and shared by every approval
+    the payload states, so stating earlier approvals adds no chain read."""
+
+    def __init__(self) -> None:
+        self._events: list[dict[str, Any]] | None = None
+
+    def __call__(self) -> list[dict[str, Any]]:
+        if self._events is None:
+            self._events = _verified_package_approval_events()
+        return self._events
+
+
+def _earlier_approvals(
+    package_id: str,
+    revision: object,
+    approvals: object,
+    chain: Callable[[], list[dict[str, Any]]],
+    *,
+    checkout: Path,
+) -> list[dict[str, object]]:
+    """ADR-0055 amendment 39 (HQ's call on D-88's R1 and R2): revision 1's approval and revision
+    N-1's (the last before the tip, N the tip's revision), each as the lineage states it and
+    whether a verified `package.approved` event backs it, by the tip's rules (approver, hash,
+    revision, commit and event id). A verified N-1 entry also carries revision N-1's package
+    content, read from `checkout`'s git at the approval's commit (`_content_at`), which the
+    carrier hashes against the verified `approved_hash` and compares with the tip (fix round 2 on
+    #839). The emitter refuses nothing here: a policy-approved reissue is refused by its reader
+    (the work carrier) when either entry is unbacked or N-1's content is missing, and no other
+    intake reads them."""
+    listed = approvals if isinstance(approvals, list) else []
+    numbered = [
+        item
+        for item in listed
+        if isinstance(item, dict)
+        and isinstance(item.get("revision"), int)
+        and not isinstance(item.get("revision"), bool)
+    ]
+    first = [item for item in numbered if item["revision"] == 1]
+    # Revision N-1's, never merely the last listed: with N-1's approval deleted, revision 1's
+    # would otherwise stand in for it (fix round 1 on #839).
+    previous = revision - 1 if isinstance(revision, int) else None
+    latest = [item for item in numbered if item["revision"] == previous]
+    first_entry, latest_entry = (
+        _earlier_entry(role, package_id, candidates, chain)
+        for role, candidates in zip(_EARLIER_ROLES, (first, latest), strict=True)
+    )
+    if latest_entry["verified"] is True:
+        try:
+            latest_entry["content"] = _content_at(checkout, str(latest_entry["commit"]))
+        except PackageSourceError as error:
+            latest_entry["content_reason"] = str(error)
+    return [first_entry, latest_entry]
+
+
+def _content_at(checkout: Path, commit: str) -> dict[str, Any]:
+    """The package file in `checkout` (a package directory of an intent-packages clone) as it
+    stood at `commit`, parsed as the tip is. The work carrier's clone is shallow, so a commit the
+    clone lacks is fetched from its `origin` alone, at depth 1, with the credential and remote
+    the clone already used. Every failure is a fixed reason, never git's own text."""
+    if not _COMMIT_RE.fullmatch(commit):
+        raise PackageSourceError("the approval's commit isn't a full commit hash")
+    if _git_read(checkout, "cat-file", "-e", f"{commit}^{{commit}}") is None and (
+        # Only into a clone that is already shallow: `fetch --depth` would make a full one
+        # shallow, truncating a person's history.
+        _git_read(checkout, "rev-parse", "--is-shallow-repository") != "true\n"
+        or _git_read(checkout, "fetch", "--quiet", "--depth", "1", "origin", commit) is None
+    ):
+        raise PackageSourceError("the approval's commit isn't in the checkout and wasn't fetched")
+    text = _git_read(checkout, "show", f"{commit}:./package.yaml")
+    if text is None:
+        raise PackageSourceError("the package file isn't at the approval's commit")
+    try:
+        return _parse_yaml(text, "package.yaml")
+    except PackageSourceError:
+        # The parser's message quotes the file; the reason stays fixed.
+        raise PackageSourceError(
+            "the package file at the approval's commit isn't one YAML mapping"
+        ) from None
+
+
+def _git_read(checkout: Path, *args: str) -> str | None:
+    """git's stdout, or `None` for any failure: git's stderr is captured and never relayed, and
+    stdout stays the payload's alone."""
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(checkout), *args],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=_GIT_READ_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except OSError, subprocess.TimeoutExpired:
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def _earlier_entry(
+    role: str,
+    package_id: str,
+    candidates: list[dict[str, Any]],
+    chain: Callable[[], list[dict[str, Any]]],
+) -> dict[str, object]:
+    if len(candidates) != 1:
+        return {"role": role, "verified": False, "reason": "not exactly one approval"}
+    approval = candidates[0]
+    stated: dict[str, object] = {
+        "role": role,
+        **{name: approval.get(name) for name in _APPROVAL_FIELDS},
+    }
+    approver, approved_hash = approval.get("approver"), approval.get("approved_hash")
+    commit, event_id = approval.get("commit"), approval.get("event_id")
+    if not isinstance(approver, str) or not _is_recognised_approver(approver):
+        return {**stated, "verified": False, "reason": "approver is not recognised"}
+    if not isinstance(approved_hash, str) or not approved_hash:
+        return {**stated, "verified": False, "reason": "approval hash is empty"}
+    if not isinstance(commit, str) or not commit:
+        return {**stated, "verified": False, "reason": "approval commit is empty"}
+    if not isinstance(event_id, str) or not event_id:
+        return {**stated, "verified": False, "reason": "approval event id is empty"}
+    try:
+        _verified_approval_from_events(
+            chain(),
+            package_id=package_id,
+            approved_hash=approved_hash,
+            revision=approval["revision"],
+            approver=approver,
+            commit=commit,
+            event_id=event_id,
+        )
+    except PackageSourceError as error:
+        return {**stated, "verified": False, "reason": str(error)}
+    return {**stated, "verified": True, "reason": None}
 
 
 def _matching_approvals(
@@ -599,12 +751,14 @@ def _load_intake_payload(
     if len(matching_approvals) != 1:
         raise PackageSourceError("package revision has ambiguous matching approvals")
     approval = matching_approvals[0]
+    chain = _ChainRead()
     verified_approval = _verify_current_approval(
         resolved_path,
         str(package["package_id"]),
         approved_hash,
         revision,
         approval,
+        chain,
     )
     verification_limitations = {
         "api_recomputes_remote_git_object": False,
@@ -660,4 +814,20 @@ def _load_intake_payload(
     # being missing from the stored event.
     if originating_observation_id is not None:
         payload["originating_observation_id"] = originating_observation_id
+    # Stated only for a rotation package's later revision a policy approved, the one shape whose
+    # reader builds on an earlier approval (a reissue, ADR-0055 amendment 39); every other
+    # payload, a policy-approved bump's among them, is unchanged. The intake route ignores the key.
+    if (
+        package.get("profile") == _ROTATION_PROFILE
+        and isinstance(revision, int)
+        and revision > 1
+        and _POLICY_APPROVER_RE.match(verified_approval.approved_by) is not None
+    ):
+        payload["earlier_approvals"] = _earlier_approvals(
+            str(package["package_id"]),
+            revision,
+            lineage.get("approvals"),
+            chain,
+            checkout=resolved_path,
+        )
     return payload
