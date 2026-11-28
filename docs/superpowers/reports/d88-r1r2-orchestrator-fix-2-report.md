@@ -99,8 +99,8 @@ The carry now pins a reissue's tip to the chain-verified revision N-1, so the sw
    last person-approved revision. That would let a chain of policy reissues carry. No covered
    package has a policy-approved N-1 today.
 2. **Two launcher comments no longer list every read.** The comment on the pass's GitHub reads
-   and the comment on the mint's `contents` permission (`scripts/run-work-carrier.sh` around
-   lines 249 and 271) don't mention the emitter's fetch. The fetch is a `contents: read` git read
+   and the comment on the mint's `contents` permission (`scripts/run-work-carrier.sh` at
+   lines 249 and 273) don't mention the emitter's fetch. The fetch is a `contents: read` git read
    of the same repository. I left the launcher unchanged as the handoff asks.
 3. **The emitter mutates its checkout's object store** when it fetches a missing commit. The
    carrier's clone is discarded each pass. A person's full clone is never fetched into, and a
