@@ -345,8 +345,10 @@ and I asked no question.
 
 ### Checks
 
-- `make check` at the final head: see the fix-round report for the count, which comes from a
-  clean tree after the last commit.
+- `make check` at `de3eb62e`, the round's last code commit, on a clean tree: **15,358 passed, 1
+  skipped**, lint and type-check green, exit 0 (database `orchestrator_test_hq_w_348`,
+  `SECURITY_STANDARDS_DIR` at the fixture, `PGTZ=UTC`). At `d41a71b5`, before the nits, the count
+  was 15,356. The commit after `de3eb62e` changes only reports.
 - `code-standards risk`: `normal`.
 - `/code-review` (high) on `3f189381..d41a71b5`: five nits.
   - Fixed: the comment on the id check, the emitter list's name, float revisions, and the
