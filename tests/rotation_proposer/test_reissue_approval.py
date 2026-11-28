@@ -177,13 +177,48 @@ def test_a_proposer_revision_of_an_approved_reissue_refuses_nothing() -> None:
     assert _refused(conditions) == []
 
 
-def test_a_revision_never_approved_between_doesn_t_refuse() -> None:
-    """Revision 3 over an approved revision 1, revision 2 never approved: the comparison is with
-    the last approved one."""
+def test_a_tip_whose_previous_revision_is_unapproved_refuses() -> None:
+    """Revision 3 over an approved revision 1, revision 2 never approved (or its approval
+    deleted, the Opus review's path on #839): the last earlier approval must be on revision N-1,
+    so the lineage goes to a person by name."""
     row = _real_row(OPERATOR)
     approved = _approved(row)
     tip = _tip(approved, revision=3)
-    assert _refused(reissue(_entry(row), tip, _lineage(approved, tip), approved=approved)) == []
+    conditions = reissue(_entry(row), tip, _lineage(approved, tip), approved=approved)
+    assert _refused(conditions) == [REISSUE_LINEAGE]
+    assert _reason(conditions, REISSUE_LINEAGE) == (
+        "revision 2, the one before the tip, isn't approved"
+    )
+
+
+def test_the_carry_form_refuses_a_deleted_approval_of_the_previous_revision() -> None:
+    """The delete step: revisions 1 and 2 approved, the policy approves revision 3, and revision
+    2's approval is then removed from the lineage. `policy_approved_reissue` refuses it."""
+    row = _real_row(OPERATOR)
+    approved = _approved(row)
+    tip = _tip(approved, revision=3)
+    carried, verified = _carried(tip, _lineage(approved, tip))
+    conditions = _carry(_entry(row), tip, carried, verified)
+    assert _refused(conditions) == [POLICY_REISSUE_LINEAGE]
+    assert _reason(conditions, POLICY_REISSUE_LINEAGE) == (
+        "revision 2, the one before the tip, isn't approved"
+    )
+
+
+@pytest.mark.parametrize("where", ["revisions", "approval"])
+def test_a_bool_revision_refuses(where: str) -> None:
+    """`True` equals 1 in Python, so a lineage that spells revision 1 as `true` must refuse by
+    type, as the carrier and the emitter do when they pick an earlier role."""
+    entry, approved, tip, lineage = _covered()
+    lineage[where if where == "revisions" else "approvals"][0]["revision"] = True
+    conditions = reissue(entry, tip, lineage, approved=approved)
+    assert REISSUE_LINEAGE in _refused(conditions)
+    expected = (
+        "the lineage doesn't list revisions 1 to 2"
+        if where == "revisions"
+        else "an approval names a revision the lineage doesn't list"
+    )
+    assert expected in _reason(conditions, REISSUE_LINEAGE)
 
 
 def test_the_comparison_is_with_the_last_approved_revision() -> None:

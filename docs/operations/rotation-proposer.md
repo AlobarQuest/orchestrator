@@ -399,7 +399,7 @@ the last approval's `commit`, through the same mirror, when that commit is on in
 | `reissue_type` | The row's `class` maps to `orchestrator` or `change-manager` (`REISSUE_TYPES`), and the package lists that `provider`. |
 | `not_hand_rotated` | The id isn't in `HAND_ROTATED_IDS`, and no `coolify-env-hash` entry, in the row or the package, starts with one of `HAND_ROTATED_ENTRY_PREFIXES`. |
 | `machine_plan` | The plan the criteria state has no person's act and is the rotation plan `plan_for` derives. |
-| `reissue_lineage` | The lineage lists revisions 1 to N, the tip is unapproved and `ready_for_review`, revision 1 is approved by a name in `NAMED_APPROVERS`, and every other approval is on its revision's listed hash, by a named person or the policy. A revision never approved doesn't refuse. |
+| `reissue_lineage` | The lineage lists revisions 1 to N, the tip is unapproved and `ready_for_review`, revision 1 is approved by a name in `NAMED_APPROVERS`, and every other approval is on its revision's listed hash, by a named person or the policy, a bool revision refusing by type. Revision N-1 is approved, so the last approval is N-1's; a lineage whose N-1 is unapproved goes to a person. |
 | `proposer_revised` | The package at the last approval's commit hashes to its `approved_hash`, and the tip equals it apart from `revision`, `status` and `profile_fields.occurrence` and `destinations`. |
 | `no_new_copy` | The tip lists no destination absent from the approved revision except a `runtime-fetch` reader. |
 | `destinations_equal` | The package lists the row's destinations (`destinations.same`). |
@@ -414,12 +414,16 @@ The carrier runs `carry_reissue` on a policy-approved revision above 1: every co
 `proposer_revised` and `no_new_copy`, which need the approved revision's content its depth-1 clone
 doesn't hold (amendment 39 reading 8), with `policy_approved_reissue` in place of
 `reissue_lineage`. That requires the tip's one approval to be the policy's, on the package's hash,
-and to equal the approval the emitter matched to a verified chain event field for field. Its
+and to equal the approval the emitter matched to a verified chain event field for field. The
+carrier also refuses a package whose `profile_fields.credential_id` isn't the one its id names
+(`rotation-<credential_id>`). Its
 observation's facts carry `form: "reissue"` (`"issue"` at revision 1), and the form is part of
 the observation's reference and key.
 
-A reissue also builds on revision 1's approval and on the last approval before the tip, which
-`intent-packages verify-approval` doesn't check. For a rotation package's later revision a policy
+A reissue also builds on revision 1's approval and on revision N-1's, the last before the tip,
+which `intent-packages verify-approval` doesn't check. The `last_earlier` role is N-1's by
+revision, never the last approval listed, so deleting N-1's approval after the tip is approved
+refuses rather than leaving revision 1's in its place. For a rotation package's later revision a policy
 approved, `orchestrator emit-intake-payload` matches each of the two to a verified `package.approved`
 event, by the tip's rules (approver, hash, revision, commit and event id) and in the tip's one
 chain read, and states them in the payload's `earlier_approvals`, each with `verified` and a

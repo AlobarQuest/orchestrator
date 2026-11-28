@@ -484,7 +484,10 @@ def test_the_carrier_reads_the_emitter_s_roles_and_fields() -> None:
 
 @pytest.mark.parametrize(
     ("role", "named"),
-    [("revision_1", "revision 1's approval"), ("last_earlier", "the last approval before the tip")],
+    [
+        ("revision_1", "revision 1's approval"),
+        ("last_earlier", "the approval of the revision before the tip"),
+    ],
 )
 def test_a_forged_earlier_approval_the_chain_doesn_t_back_refuses(
     tmp_path: Path, role: str, named: str
@@ -567,6 +570,78 @@ def test_the_emitter_s_entries_are_what_the_carrier_reads(
         )
         outcome = _check_reissue(tmp_path / str(skip), package, lineage, payload, found)
         assert isinstance(outcome, standing.Checked) is passes, outcome
+
+
+def _deleted_second_approval() -> tuple[
+    dict[str, Any], dict[str, Any], dict[str, Any], RegistryEntry
+]:
+    """The Opus review's path on #839: revision 2's (forged) approval deleted from the lineage
+    after the policy approved revision 3, and `earlier_approvals` restated as an emitter that
+    took the last approval before the tip would state it, so both roles name revision 1's real,
+    verified approval."""
+    package, lineage, payload, found = _third_revision()
+    lineage["approvals"] = [a for a in lineage["approvals"] if a["revision"] != 2]
+    first = {k: lineage["approvals"][0][k] for k in EARLIER}
+    payload["earlier_approvals"] = [
+        {"role": role, **first, "verified": True, "reason": None}
+        for role in ("revision_1", "last_earlier")
+    ]
+    return package, lineage, payload, found
+
+
+def test_a_deleted_approval_of_the_revision_before_the_tip_refuses(tmp_path: Path) -> None:
+    """The last earlier approval must be on revision N-1, so the delete step refuses at the
+    carry form, and the lineage goes to a person by name."""
+    package, lineage, payload, found = _deleted_second_approval()
+    refused = _check_reissue(tmp_path, package, lineage, payload, found)
+    assert refused == (
+        "the carry form refused: policy_approved_reissue "
+        "(revision 2, the one before the tip, isn't approved)"
+    )
+
+
+def test_the_carrier_s_earlier_check_requires_the_revision_before_the_tip() -> None:
+    """The same rule in `_earlier_backed`, behind the carry form: an entry for the last earlier
+    role that names an approval other than revision N-1's has nothing to match."""
+    _, lineage, payload, _ = _deleted_second_approval()
+    with pytest.raises(standing.StandingRefusal) as refused:
+        standing._earlier_backed(payload, lineage, 3)
+    assert str(refused.value) == "the approval of revision 2, before the tip, isn't in the lineage"
+
+
+def test_a_bool_revision_doesn_t_fill_an_earlier_role() -> None:
+    """`True == 1`, so revision 1's approval spelt `revision: true` must not be picked as revision
+    1's: the carrier picks each role by an integer revision."""
+    _, lineage, payload, _ = _third_revision()
+    lineage["approvals"][0]["revision"] = True
+    with pytest.raises(standing.StandingRefusal) as refused:
+        standing._earlier_backed(payload, lineage, 3)
+    assert str(refused.value) == "revision 1's approval has no single verified chain event"
+
+
+def test_a_reissue_whose_package_id_isn_t_its_credential_s_refuses(tmp_path: Path) -> None:
+    """`profile_fields.credential_id` must be the one the package id names
+    (`rotation-<credential_id>`). The reissue carry form pins no content beyond the plan,
+    destinations, authority and reach, so a renamed package would otherwise carry: the package,
+    lineage and payload are renamed together, and nothing else refuses."""
+    renamed = "rotation-orchestrator-observer-bearer"
+    entry, _, tip, lineage = reissue_fixtures._covered()
+    tip["package_id"] = renamed
+    lineage["package_id"] = renamed
+    carried, _ = reissue_fixtures._carried(tip, lineage)
+    package = {**tip, "status": "approved"}
+    approval = carried["approvals"][-1]
+    payload = {
+        **_payload(package, _record()),
+        "approved_by": approval["approver"],
+        "approved_at": approval["approved_at"],
+        "approval_event_id": approval["event_id"],
+        "approval_ledger_commit": approval["commit"],
+        "earlier_approvals": _earlier_entries(carried, package["revision"]),
+    }
+    found = RegistryEntry(REGISTRY, REGISTRY_COMMIT, entry.credential)
+    refused = _check_reissue(tmp_path, package, carried, payload, found)
+    assert refused == "the package's id isn't rotation-<its credential_id>"
 
 
 # ---- which records the check applies to -----------------------------------------------------

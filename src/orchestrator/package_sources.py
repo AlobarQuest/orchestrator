@@ -462,11 +462,12 @@ class _ChainRead:
 def _earlier_approvals(
     package_id: str, revision: object, approvals: object, chain: Callable[[], list[dict[str, Any]]]
 ) -> list[dict[str, object]]:
-    """ADR-0055 amendment 39 (HQ's call on D-88's R1 and R2): revision 1's approval and the last
-    approval before the tip, each as the lineage states it and whether a verified
-    `package.approved` event backs it, by the tip's rules (approver, hash, revision, commit and
-    event id). The emitter refuses nothing here: a policy-approved reissue is refused by its
-    reader (the work carrier) when either entry is unbacked, and no other intake reads them."""
+    """ADR-0055 amendment 39 (HQ's call on D-88's R1 and R2): revision 1's approval and revision
+    N-1's (the last before the tip, N the tip's revision), each as the lineage states it and
+    whether a verified `package.approved` event backs it, by the tip's rules (approver, hash,
+    revision, commit and event id). The emitter refuses nothing here: a policy-approved reissue
+    is refused by its reader (the work carrier) when either entry is unbacked, and no other
+    intake reads them."""
     listed = approvals if isinstance(approvals, list) else []
     earlier = [
         item
@@ -474,12 +475,12 @@ def _earlier_approvals(
         if isinstance(item, dict)
         and isinstance(item.get("revision"), int)
         and not isinstance(item.get("revision"), bool)
-        and isinstance(revision, int)
-        and item["revision"] < revision
     ]
     first = [item for item in earlier if item["revision"] == 1]
-    last = max((item["revision"] for item in earlier), default=None)
-    latest = [item for item in earlier if item["revision"] == last]
+    # Revision N-1's, never merely the last listed: with N-1's approval deleted, revision 1's
+    # would otherwise stand in for it (fix round 1 on #839).
+    previous = revision - 1 if isinstance(revision, int) else None
+    latest = [item for item in earlier if item["revision"] == previous]
     return [
         _earlier_entry(role, package_id, candidates, chain)
         for role, candidates in zip(_EARLIER_ROLES, (first, latest), strict=True)

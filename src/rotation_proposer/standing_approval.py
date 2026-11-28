@@ -396,9 +396,10 @@ def _listed_revisions(
     if lineage.get("package_id") != package.get("package_id"):
         problems.append("the lineage names another package")
     revisions = lineage.get("revisions")
-    if not isinstance(revisions, list) or [
-        item.get("revision") if isinstance(item, Mapping) else None for item in revisions
-    ] != list(range(1, number + 1)):
+    revisions = revisions if isinstance(revisions, list) else []
+    listed = [item.get("revision") if isinstance(item, Mapping) else None for item in revisions]
+    # `True == 1`, so a bool revision is refused by type before the comparison.
+    if any(isinstance(n, bool) for n in listed) or listed != list(range(1, number + 1)):
         problems.append(f"the lineage doesn't list revisions 1 to {number}")
         return problems, number, None
     return problems, number, {item["revision"]: item.get("hash") for item in revisions}
@@ -408,7 +409,7 @@ def _earlier_problems(approval: Mapping[str, Any], hashes: Mapping[int, object])
     """An approval before the tip stands when it is on a listed revision's hash, by a named
     person or the policy."""
     revision = approval.get("revision")
-    if not isinstance(revision, int) or revision not in hashes:
+    if not isinstance(revision, int) or isinstance(revision, bool) or revision not in hashes:
         return ["an approval names a revision the lineage doesn't list"]
     problems = []
     if approval.get("approved_hash") != hashes[revision]:
@@ -426,7 +427,8 @@ def _approval_problems(
 ) -> tuple[list[str], int | None, list[Mapping[str, Any]]]:
     """What both reissue lineage conditions require of the lineage and of every approval before
     the tip: the revisions are 1 to N with N at least 2, each earlier approval stands
-    (`_earlier_problems`), at most one per revision, and revision 1's is a named person's.
+    (`_earlier_problems`), at most one per revision, revision 1's is a named person's, and
+    revision N-1 is approved (at N = 2 that is revision 1's).
     Returns the problems, N, and the approvals on the tip."""
     problems, number, hashes = _listed_revisions(package, lineage)
     if number is None or hashes is None:
@@ -447,6 +449,10 @@ def _approval_problems(
         problems.append("revision 1 isn't approved")
     elif any(approval.get("approver") not in NAMED_APPROVERS for approval in first):
         problems.append("revision 1's approver isn't a named person")
+    # The last earlier approval is on revision N-1 (fix round 1 on #839): a deleted approval of
+    # N-1 must not leave revision 1's as the last one, compared with and verified in its place.
+    if number > 2 and number - 1 not in approved:
+        problems.append(f"revision {number - 1}, the one before the tip, isn't approved")
     return problems, number, on_tip
 
 
@@ -467,8 +473,8 @@ def last_approval(lineage: Mapping[str, Any]) -> Mapping[str, Any] | None:
 
 def reissue_lineage(package: Mapping[str, Any], lineage: Mapping[str, Any]) -> Condition:
     """The command's lineage condition: revisions 1 to N, the tip unapproved and
-    `ready_for_review`, and revision 1 approved by a named person. A revision never approved
-    doesn't refuse: the comparison is with the last approved one."""
+    `ready_for_review`, revision 1 approved by a named person, and revision N-1 approved, so the
+    last approval, which `proposer_revised` compares with, is N-1's."""
     problems, _, on_tip = _approval_problems(package, lineage)
     if on_tip:
         problems.append("the lineage records an approval of the tip")

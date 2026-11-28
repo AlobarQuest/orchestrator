@@ -7641,20 +7641,40 @@ matches the lineage's one approval on the payload's revision, not its last-liste
 an approval of a later revision. The gate requires the record's `form` to fit the revision
 (`reissue` above revision 1; `issue`, or none for an earlier row, at revision 1).
 
-HQ's answer to W-346's question (2026-11-28, option B, in the same pull request) closes one more
-path. `intent-packages verify-approval` and the emitter matched only the tip's approval to the
+HQ's answer to W-346's question (2026-11-28, option B, in the same pull request) and fix round 1
+on #839 (an Opus whole-branch review, 2026-11-28) settle how the approvals before the tip are
+trusted. `intent-packages verify-approval` and the emitter matched only the tip's approval to the
 chain, so revision 1's named approval, and the last earlier approval `proposer_revised` compares
 against, were the lineage's word. A writer to intent-packages `main` with no append password (the
 rotation proposer lane's push, for example) could write both. For a rotation package's later
-revision a policy approved, `orchestrator emit-intake-payload` now matches revision 1's approval and the last
-earlier approval to verified `package.approved` events, by the tip's rules and in its one chain
-read, and states each in the payload's `earlier_approvals`. The carrier refuses a reissue unless
-both are verified and equal the lineage's, naming which is unbacked, and records the two events
-it relied on in its observation. It adds no credential and no chain read.
+revision a policy approved, `orchestrator emit-intake-payload` matches revision 1's approval and
+revision N-1's (N the tip's revision) to verified `package.approved` events, by the tip's rules
+and in its one chain read, and states each in the payload's `earlier_approvals`. The carrier
+refuses a reissue unless both are verified and equal the lineage's, naming which is unbacked, and
+records the two events it relied on in its observation. It adds no credential and no chain read.
+
+Verification alone didn't close the path. The review showed that the writer could forge revision
+2's approval, have the command compare the tip with that forgery, let a cycle approve revision 3,
+and then delete the forgery from `lineage.yaml`. Revision 1's real approval was then the last
+earlier one, and it was verified. So the last earlier approval must be revision N-1's, by
+revision, never the last one listed: in the command's `reissue_lineage`, in the carry form's
+`policy_approved_reissue`, in the carrier's `_earlier_backed`, and in the emitter's `last_earlier`
+role. A lineage whose revision N-1 is unapproved refuses, so it goes to Devon by name. As built,
+the rule is this: the approval the command compared with is revision N-1's, and at the carry that
+approval must be one a verified chain event backs. A writer without the append password can't
+forge it, and can't remove it without the reissue refusing. Every covered lineage at
+intent-packages `133943af` has its last approval on N-1, and `reissue` refuses nothing on any of
+the seven. The same round makes the carrier refuse a package whose `profile_fields.credential_id`
+isn't the one its id names (`rotation-<credential_id>`), and makes the lineage checks refuse a
+bool revision by type, because `True` equals 1.
 
 Two residuals stay, and neither is a new acceptance. First, the rotation root can append a
 `package.approved` event itself, through the broker's token and the append password (W-328's #826
 concern 1, D-84 (9) A, the D-83 standing answer item 1). It reopens in the security phase. Second,
 nothing ties the command's passing run to the tip's approval. The carrier can't run
-`proposer_revised` or `no_new_copy` (reading 8), so a tip the command never saw is checked only for
-its shape. This is D-34's position for a lane revision 1, which #207's Opus review also raised.
+`proposer_revised` or `no_new_copy` (reading 8), so it pins less of a reissue than D-34's carrier
+pins of a lane revision 1. That carrier pins the whole content: `proposer_generated` re-renders
+the package from the registry row and refuses any difference. The reissue carrier pins only the
+plan, the destinations, the authority, the reach, and the package's id against its credential. A
+tip the command never saw, which differs from revision N-1 in any other field (its wording, for
+example), is carried.

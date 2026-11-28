@@ -182,6 +182,29 @@ def test_not_exactly_one_revision_1_approval_is_unbacked(approvals: list[dict[st
     assert (entry["verified"], entry["reason"]) == (False, "not exactly one approval")
 
 
+def test_the_last_earlier_role_is_the_approval_of_the_revision_before_the_tip() -> None:
+    """Revision 2's approval deleted under a tip of 3 (the Opus review's path on #839): the role
+    is revision N-1's approval, never the last one listed, so revision 1's verified event
+    doesn't stand in for it."""
+    approvals = [approval(1), approval(3, approver=POLICY)]
+    chain = [event(item) for item in approvals]
+    roles = _roles(_earlier_approvals(PACKAGE_ID, 3, approvals, lambda: chain))
+    assert roles["revision_1"]["verified"] is True
+    assert roles["last_earlier"] == {
+        "role": "last_earlier",
+        "verified": False,
+        "reason": "not exactly one approval",
+    }
+
+
+def test_a_bool_revision_doesn_t_fill_an_earlier_role() -> None:
+    """`True == 1`: revision 1's approval spelt `revision: true` is no approval of revision 1."""
+    approvals = [{**approval(1), "revision": True}, approval(2), approval(3, approver=POLICY)]
+    chain = [event(item) for item in approvals]
+    entry = _roles(_earlier_approvals(PACKAGE_ID, 3, approvals, lambda: chain))["revision_1"]
+    assert (entry["verified"], entry["reason"]) == (False, "not exactly one approval")
+
+
 def test_a_chain_that_can_t_be_read_is_unbacked_never_verified() -> None:
     def unreadable() -> list[dict[str, Any]]:
         raise package_sources._approval_refused("FACTORY_EVENTS_READ_PASSWORD is unset")
