@@ -85,6 +85,7 @@ def _through_the_emitter(
     forge: bool = False,
     last_earlier_approver: str = "devon",
     last_earlier_commit: str | None = None,
+    last_earlier_at_root: bool = False,
 ) -> tuple[dict[str, Any], Path, RegistryEntry, list[str]]:
     """An origin holding each earlier revision's commit, then the tip and the restored lineage at
     `main`; a `--depth 1` clone of it; and the emitter's payload for the tip after a JSON round
@@ -101,12 +102,18 @@ def _through_the_emitter(
     origin.mkdir()
     _git(origin, "init", "--quiet", "-b", "main")
     _git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+    (origin / "README.md").write_text("intent packages\n")
+    _git(origin, "add", "-A")
+    _git(origin, "commit", "--quiet", "-m", "root")
+    root = _git(origin, "rev-parse", "HEAD")
     commits = [_commit(origin, "package.yaml", content) for content in earlier]
     if forge:
         _commit(origin, "package.yaml", base)
     tip_commit = _commit(origin, "package.yaml", tip)
     if last_earlier_commit is not None:
         commits[-1] = last_earlier_commit
+    if last_earlier_at_root:
+        commits[-1] = root
     approvals = [
         {
             "revision": number,
@@ -276,6 +283,53 @@ def test_a_commit_missing_from_the_clone_and_origin_refuses_by_name(
     assert refused == (
         f"{CONTENT_REFUSAL} (the approval's commit isn't in the checkout and wasn't fetched)"
     )
+
+
+def test_a_commit_without_the_package_file_refuses_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The verified approval names a real commit that holds no `package.yaml` for the package."""
+    payload, directory, found, _ = _through_the_emitter(
+        tmp_path, monkeypatch, tip_revision=3, last_earlier_at_root=True
+    )
+    assert "content" not in _last_earlier(payload)
+    assert standing.check(payload, directory, lambda credential_id: found) == (
+        f"{CONTENT_REFUSAL} (the package file isn't at the approval's commit)"
+    )
+
+
+def test_a_full_clone_is_never_made_shallow(tmp_path: Path) -> None:
+    """A person's full clone lacking the commit is refused by name, and stays a full clone."""
+    full = tmp_path / "full"
+    full.mkdir()
+    _git(full, "init", "--quiet", "-b", "main")
+    _git(full, "commit", "--quiet", "--allow-empty", "-m", "root")
+    _git(full, "remote", "add", "origin", f"file://{tmp_path / 'nowhere'}")
+    with pytest.raises(package_sources.PackageSourceError) as refused:
+        package_sources._content_at(full, "f" * 40)
+    assert str(refused.value) == "the approval's commit isn't in the checkout and wasn't fetched"
+    assert _git(full, "rev-parse", "--is-shallow-repository") == "false"
+
+
+def test_a_package_file_that_doesn_t_parse_refuses_with_a_fixed_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The parser's message quotes the file, so the reason is fixed, never the parser's text."""
+    payload, directory, _, commits = _through_the_emitter(tmp_path, monkeypatch, tip_revision=2)
+    monkeypatch.setattr(
+        package_sources,
+        "_git_read",
+        lambda checkout, *args: "key: [unclosed quoted-file-text\n" if args[0] == "show" else "",
+    )
+    with pytest.raises(package_sources.PackageSourceError) as refused:
+        package_sources._content_at(directory, commits[-1])
+    assert str(refused.value) == "the package file at the approval's commit isn't one YAML mapping"
+
+
+def test_a_verified_entry_without_content_or_reason_still_names_a_cause(tmp_path: Path) -> None:
+    built = carrier._reissue()
+    _last_earlier(built[2]).pop("content")
+    assert _carry(tmp_path, built) == f"{CONTENT_REFUSAL} (the emitter stated no reason)"
 
 
 @pytest.mark.parametrize(

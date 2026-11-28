@@ -124,6 +124,8 @@ def test_a_forged_approval_with_no_event_is_unbacked(role: str, index: int) -> N
     entry = _roles(_earlier_approvals(PACKAGE_ID, 3, approvals, lambda: chain))[role]
     assert entry["verified"] is False
     assert entry["reason"] == "approval verification failed: no matching package.approved event"
+    # Content is read only for a verified approval: an unbacked one names nothing to read.
+    assert "content" not in entry and "content_reason" not in entry
 
 
 @pytest.mark.parametrize("role,index", [("revision_1", 0), ("last_earlier", 1)])

@@ -304,7 +304,7 @@ def _pinned_to_last_earlier(
     if not isinstance(content, Mapping):
         raise StandingRefusal(
             "the content of the revision before the tip wasn't read at its approval's commit "
-            f"({last_earlier.get('content_reason')})"
+            f"({last_earlier.get('content_reason') or 'the emitter stated no reason'})"
         )
     content = dict(content)
     if package_hash(content) != last_earlier.get("approved_hash"):

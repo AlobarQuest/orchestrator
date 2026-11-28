@@ -7,9 +7,10 @@ payload. Its whole outbound surface is stated here, from its source:
   `intent_packages verify-approval`, `orchestrator.factory_chain_read` (the database chain,
   under the read password), and `_git_read`'s `git -C <checkout> ...`. The file chain's
   `factory_events verify` is not among them: the database is the chain of record;
-* `_git_read` runs exactly three git reads, for revision N-1's package at its verified approval's
-  commit (fix round 2 on #839): `cat-file -e`, a `fetch --depth 1` from the clone's own `origin`
-  (the one network path, with the remote and credential the clone already used), and `show`;
+* `_git_read` runs exactly four git reads, for revision N-1's package at its verified approval's
+  commit: `cat-file -e`, `rev-parse --is-shallow-repository`, a `fetch --depth 1` from the clone's
+  own `origin` into a clone that is already shallow (the one network path, with the remote and
+  credential the clone already used), and `show`;
 * no HTTP client, socket or other network import;
 * seven environment variables: two of them FE-1's chain passwords (the read password selects the
   database chain, and without it the read refuses), and three its retired whole-DSN variables,
@@ -50,6 +51,7 @@ SUBPROCESS_COMMANDS = frozenset(
 GIT_READS = frozenset(
     {
         ("cat-file", "-e", "<expr>"),
+        ("rev-parse", "--is-shallow-repository"),
         ("fetch", "--quiet", "--depth", "1", "origin", "<expr>"),
         ("show", "<expr>"),
     }
@@ -226,7 +228,7 @@ def test_the_module_runs_exactly_four_subprocess_commands() -> None:
     assert set(commands) == SUBPROCESS_COMMANDS
 
 
-def test_the_git_reads_are_three_and_fetch_only_from_origin() -> None:
+def test_the_git_reads_are_four_and_fetch_only_from_origin() -> None:
     assert git_reads(SOURCE) == GIT_READS
 
 

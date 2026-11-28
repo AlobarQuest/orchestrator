@@ -517,13 +517,22 @@ def _content_at(checkout: Path, commit: str) -> dict[str, Any]:
     if not _COMMIT_RE.fullmatch(commit):
         raise PackageSourceError("the approval's commit isn't a full commit hash")
     if _git_read(checkout, "cat-file", "-e", f"{commit}^{{commit}}") is None and (
-        _git_read(checkout, "fetch", "--quiet", "--depth", "1", "origin", commit) is None
+        # Only into a clone that is already shallow: `fetch --depth` would make a full one
+        # shallow, truncating a person's history.
+        _git_read(checkout, "rev-parse", "--is-shallow-repository") != "true\n"
+        or _git_read(checkout, "fetch", "--quiet", "--depth", "1", "origin", commit) is None
     ):
         raise PackageSourceError("the approval's commit isn't in the checkout and wasn't fetched")
     text = _git_read(checkout, "show", f"{commit}:./package.yaml")
     if text is None:
         raise PackageSourceError("the package file isn't at the approval's commit")
-    return _parse_yaml(text, "package.yaml")
+    try:
+        return _parse_yaml(text, "package.yaml")
+    except PackageSourceError:
+        # The parser's message quotes the file; the reason stays fixed.
+        raise PackageSourceError(
+            "the package file at the approval's commit isn't one YAML mapping"
+        ) from None
 
 
 def _git_read(checkout: Path, *args: str) -> str | None:
