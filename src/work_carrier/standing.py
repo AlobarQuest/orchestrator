@@ -25,7 +25,8 @@ builds on two earlier approvals too, revision 1's and revision N-1's, so the emi
 to a verified event in the same chain read and states it in `earlier_approvals`; the carrier
 refuses a reissue unless both are verified and are the lineage's approvals field for field. N-1's
 is required by revision, never taken as the last one listed, so a deleted approval of N-1 refuses
-rather than leaving revision 1's in its place. N-1's entry also carries its package content, read
+rather than leaving revision 1's in its place. N-1's approver must be a named person, and its
+entry also carries its package content, read
 by the emitter at the verified approval's commit; the carrier refuses unless it hashes to that
 approval's `approved_hash`, then runs the proposer's `proposer_revised` and `no_new_copy` on it
 (fix round 2 on #839), so nothing it compares with is the lineage's or the command's word. So the
@@ -45,6 +46,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from rotation_proposer.standing_approval import (
+    NAMED_APPROVERS,
     Condition,
     carry,
     carry_reissue,
@@ -299,7 +301,16 @@ def _pinned_to_last_earlier(
     the emitter's read at the verified approval's commit, and it binds only by hashing to that
     approval's `approved_hash`, matched to a verified chain event; the commit is where to look.
     Then the command's own `proposer_revised` and `no_new_copy` run on it, against the verified
-    entry, never the lineage's last approval."""
+    entry, never the lineage's last approval.
+
+    N-1's approver must be a named person. The policy's chain event for a revision is appended
+    before its carry, so it stands even when the carry refused that revision; a tip built on a
+    policy-approved N-1 would equal content no carry ever passed."""
+    if last_earlier.get("approver") not in NAMED_APPROVERS:
+        raise StandingRefusal(
+            "the revision before the tip wasn't approved by a named person, so there is no "
+            "person-approved content to compare the tip with"
+        )
     content = last_earlier.get("content")
     if not isinstance(content, Mapping):
         raise StandingRefusal(

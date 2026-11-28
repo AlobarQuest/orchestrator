@@ -441,7 +441,10 @@ package's checkout. The carrier's clone is `--depth 1`, so a commit it lacks is 
 from the clone's `origin` (`git fetch --depth 1`), with the remote and credential the clone
 already used. Only a 40-character lowercase hash reaches git. When the read fails the entry
 carries `content_reason` instead, and the carrier refuses by that reason. The carrier refuses
-unless the content hashes to the verified approval's `approved_hash`; that hash is the binding,
+unless N-1's verified approver is a named person (`NAMED_APPROVERS`): the policy's chain event is
+appended before a revision's carry and stands when that carry refuses, so policy-approved content
+isn't known to be content a carry passed, and a reissue over a policy reissue goes to a person.
+It then refuses unless the content hashes to the verified approval's `approved_hash`; that hash is the binding,
 and the commit is only where to look. It then runs `proposer_revised` (against the verified entry,
 never the lineage's last approval) and `no_new_copy` on it and refuses on either. The command's
 own run of those two compares with the lineage's last approval, which is the lineage's word, so it

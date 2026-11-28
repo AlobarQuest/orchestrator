@@ -86,6 +86,7 @@ def _through_the_emitter(
     last_earlier_approver: str = "devon",
     last_earlier_commit: str | None = None,
     last_earlier_at_root: bool = False,
+    forged_n_1: bool = False,
 ) -> tuple[dict[str, Any], Path, RegistryEntry, list[str]]:
     """An origin holding each earlier revision's commit, then the tip and the restored lineage at
     `main`; a `--depth 1` clone of it; and the emitter's payload for the tip after a JSON round
@@ -94,7 +95,8 @@ def _through_the_emitter(
     row = reissue_fixtures._real_row(OPERATOR)
     earlier = [reissue_fixtures._approved(row)]
     if tip_revision == 3:
-        earlier.append({**reissue_fixtures._tip(earlier[0]), "status": "approved"})
+        second = {**reissue_fixtures._tip(earlier[0]), "status": "approved"}
+        earlier.append(_forged(second) if forged_n_1 else second)
     base = _forged(earlier[-1]) if forge else earlier[-1]
     tip = {**reissue_fixtures._tip(base, revision=tip_revision), "status": "approved"}
 
@@ -258,15 +260,37 @@ def test_the_swap_refuses_at_the_content_check(
     )
 
 
-def test_n_1_approved_by_the_policy_passes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A reissue over an earlier policy-approved reissue: revision 2's approval is the policy's,
-    which `_earlier_problems` admits before the tip (amendment 39 requires a named person only on
-    revision 1). Its content is chain-verified and hash-bound like a person's, so it passes."""
+N_1_NOT_A_PERSON = (
+    "the revision before the tip wasn't approved by a named person, so there is no "
+    "person-approved content to compare the tip with"
+)
+
+
+def test_n_1_approved_by_the_policy_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A reissue over an earlier policy-approved reissue refuses, so it goes to a person. The
+    policy's chain event is appended before its carry and stands when that carry refuses, so its
+    content isn't known to be one any carry passed (the following test)."""
     payload, directory, found, _ = _through_the_emitter(
         tmp_path, monkeypatch, tip_revision=3, last_earlier_approver=POLICY
     )
     assert _last_earlier(payload)["approver"] == POLICY
-    assert isinstance(standing.check(payload, directory, lambda c: found), standing.Checked)
+    assert _last_earlier(payload)["verified"] is True
+    assert standing.check(payload, directory, lambda c: found) == N_1_NOT_A_PERSON
+
+
+def test_a_policy_approved_forgery_doesn_t_seed_the_next_reissue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The swap at revision 2 refuses at the carry, but the cycle has already appended the
+    policy's chain event for forged content. Revision 3, equal to that content apart from the
+    allowed fields, must not carry by building on it."""
+    payload, directory, found, _ = _through_the_emitter(
+        tmp_path, monkeypatch, tip_revision=3, last_earlier_approver=POLICY, forged_n_1=True
+    )
+    assert _last_earlier(payload)["verified"] is True
+    assert standing.check(payload, directory, lambda c: found) == N_1_NOT_A_PERSON
 
 
 def test_a_commit_missing_from_the_clone_and_origin_refuses_by_name(

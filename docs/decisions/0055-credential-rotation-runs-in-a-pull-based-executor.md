@@ -7683,15 +7683,20 @@ revision holds. So nothing the command read from the lineage is trusted at the c
 it is missing) and states it as the entry's `content`, or states why in `content_reason`. The
 carrier refuses unless the content is a mapping that hashes to the verified `approved_hash`, then
 runs the proposer's own `proposer_revised` (against the verified entry, never the lineage's last
-approval) and `no_new_copy`, and refuses on either. A revision N-1 the policy approved passes like
-a person's: its content is bound the same way, and only revision 1 must be a named person's. The
-command doesn't change; its comparison is advisory.
+approval) and `no_new_copy`, and refuses on either. It also refuses unless revision N-1's
+verified approver is a named person (`NAMED_APPROVERS`). The policy's chain event for a revision
+is appended before that revision's carry and stands when the carry refuses it, so a swap that the
+carry refused at revision N would otherwise seed revision N+1: a tip equal to the forged content,
+compared with N's real, verified policy approval, would pass. A reissue directly over a policy
+reissue therefore goes to Devon by name. None of the seven covered packages has that shape: each
+N-1 is Devon's. The command doesn't change; its comparison is advisory.
 
 Two residuals stay, and neither is a new acceptance. First, the rotation root can append a
 `package.approved` event itself, through the broker's token and the append password (W-328's #826
 concern 1, D-84 (9) A, the D-83 standing answer item 1). It reopens in the security phase. Second,
 the carrier pins the whole tip to the verified revision N-1 apart from `revision`, `status`,
-`profile_fields.occurrence` and `profile_fields.destinations`. The destinations are limited by
+`profile_fields.occurrence` and `profile_fields.destinations`, and only when a named person
+approved N-1. The destinations are limited by
 `no_new_copy` (no written copy N-1 didn't list) and `destinations_equal` (exactly the registry
 row's). Nothing ties the command's passing run to the tip, and
 that no longer weakens the carry, because every input the carry compares with is the tip's own
