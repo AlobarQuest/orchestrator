@@ -23,6 +23,10 @@ The carry now pins a reissue's tip to the chain-verified revision N-1, so the sw
     fetch runs only when the clone is already shallow.
   - Only a 40-hex commit reaches git, and every failure is a fixed reason.
 - **Carrier** (`src/work_carrier/standing.py` `_pinned_to_last_earlier`):
+  - Refuses unless revision N-1's verified approver is a named person (`NAMED_APPROVERS`). The
+    policy's chain event comes before a revision's carry and stands when that carry refuses. So a
+    swap refused at revision N would otherwise seed revision N+1. A test reproduced that
+    (`Checked`) before the fix.
   - Refuses unless the content is a mapping that hashes to the verified `approved_hash`.
   - Then runs the proposer's own `proposer_revised`, against the verified entry, and
     `no_new_copy`, and refuses on either.
@@ -40,23 +44,23 @@ The carry now pins a reissue's tip to the chain-verified revision N-1, so the sw
 
 ## Tests and checks
 
-- **`make check`.** At the code head `cb407c9d`, on a clean tree: **15,387 passed, 1 skipped**,
-  lint and type-check green, exit 0. The database was `orchestrator_test_hq_w_349`. At
-  `5f414fbc`, before the review nits: 15,384 passed.
-- **Tests 1 to 9.** All are written and pass. Test 6, N-1 approved by the policy, passes by
-  decision: amendment 39 requires a named person only on revision 1. The test table is in the PR
-  report.
-- **Mutation.** **86 mutants, 86 killed, 0 survivors**, 15 of them new this round. The first run
+- **`make check`.** At the code head `8362f96a`, on a clean tree: **15,388 passed, 1 skipped**,
+  lint and type-check green, exit 0. The database was `orchestrator_test_hq_w_349`.
+- **Tests 1 to 9.** All are written and pass. Test 6, N-1 approved by the policy, refuses. The
+  test table is in the PR report.
+- **Mutation.** **87 mutants, 87 killed, 0 survivors**, 16 of them new this round. The first run
   showed two survivors, and I added tests to kill them. Two stale sites were repointed.
 - **Real data.** I ran the full carry path with content over the seven covered packages. It read
   intent-packages `origin/main` `fbc5f2b0` and change-manager `703d1a7e` through git reads, from a
   `--depth 1` clone of a scratch mirror with the real N-1 commits fetched by sha. **All seven
-  pass**, and each N-1 content hashes to its `approved_hash`.
+  pass** at `8362f96a`, and each N-1 content hashes to its `approved_hash` and was approved by
+  `devon`.
 - **GitHub fetch.** I proved fetch-by-sha once against `github.com/AlobarQuest/intent-packages`,
   from a scratch clone.
 - **`code-standards risk`:** `normal`.
-- **`/code-review` (high):** five nits and no correctness bug. I fixed three and declined two,
-  with reasons in the PR report.
+- **`/code-review` (high)** on `18c68728..5f414fbc`: five nits and no correctness bug. I fixed
+  three and declined two, with reasons in the PR report. It didn't cover the later commits. The
+  advisor's review found the policy-approved N-1 path, which the named-person check closes.
 
 ## Files changed
 
@@ -89,22 +93,31 @@ The carry now pins a reissue's tip to the chain-verified revision N-1, so the sw
 
 ## Concerns
 
-1. **The emitter mutates its checkout's object store** when it fetches a missing commit. The
+1. **The named-person N-1 rule narrows D-88 A on purpose.** A reissue directly over a policy
+   reissue goes to Devon. Without the rule, a carry that refused would still leave a chain event
+   the next reissue builds on. HQ has a wider option, which changes its design: pin the tip to the
+   last person-approved revision. That would let a chain of policy reissues carry. No covered
+   package has a policy-approved N-1 today.
+2. **Two launcher comments no longer list every read.** The comment on the pass's GitHub reads
+   and the comment on the mint's `contents` permission (`scripts/run-work-carrier.sh` around
+   lines 249 and 271) don't mention the emitter's fetch. The fetch is a `contents: read` git read
+   of the same repository. I left the launcher unchanged as the handoff asks.
+3. **The emitter mutates its checkout's object store** when it fetches a missing commit. The
    carrier's clone is discarded each pass. A person's full clone is never fetched into, and a
    missing commit there refuses by name.
-2. **A fetch failure and a missing commit share one reason**, by design: reasons are fixed
+4. **A fetch failure and a missing commit share one reason**, by design: reasons are fixed
    strings. An operator who sees "isn't in the checkout and wasn't fetched" on a commit that exists
    checks the lane's GitHub credential first.
-3. **Residual (b) is narrower but not gone.** The tip may still differ from verified N-1 in
+5. **Residual (b) is narrower but not gone.** The tip may still differ from verified N-1 in
    `occurrence` and `destinations`. The destinations are held by `destinations_equal` and
    `no_new_copy`. Residual (a), the rotation root appending its own event, is unchanged.
-4. **The standards section covers the change.** It touches no concern the handoff's `## Standards`
+6. **The standards section covers the change.** It touches no concern the handoff's `## Standards`
    leaves out.
-5. **Reads and writes outside the worktree.**
+7. **Reads and writes outside the worktree.**
    - I ran `git fetch` (refs only) in the local intent-packages and change-manager clones.
    - I made scratch clones under `/tmp/w349`, including one from GitHub.
    - My only GitHub write was `git push`.
-6. **Teardown.** I've left the test database `orchestrator_test_hq_w_349` and this worktree for
+8. **Teardown.** I've left the test database `orchestrator_test_hq_w_349` and this worktree for
    HQ. The scratch scripts and logs are in `/tmp/w349`.
 
 ## Standards followed
