@@ -5,8 +5,9 @@ Outcome: done
 Worker W-346, handoff `d88-r1r2-orchestrator`.
 
 - **PR:** AlobarQuest/orchestrator#839, open and not merged. HQ merges it.
-- **Branch:** `hq/d88-r1r2-orchestrator`. All code is at `c51d535fa8908bf6a0796df739cb7cc78d2b5fdf`;
-  the PR's head adds only this report's commits after it.
+- **Branch:** `hq/d88-r1r2-orchestrator`. W-346's code is at `c51d535fa8908bf6a0796df739cb7cc78d2b5fdf`.
+  Fix round 1 (W-348) adds `d41a71b5` and `de3eb62e` (code) and report commits after them; see
+  "Fix round 1".
 - **Base:** `origin/main` `73b77ea761b9fc49abd40fb60c411b80b1bb4f95`, the base the handoff names.
 
 At that base, amendment 39's text matched what the handoff cited: "What refuses a reissue today" at
@@ -104,7 +105,7 @@ operator, observer, drift-reporter, full, read, propose and observe.
 
 ### `make check`
 
-- At `c51d535f`, the final head: **15,347 passed, 1 skipped**, lint and type-check green, exit 0.
+- At `c51d535f`, W-346's last code commit: **15,347 passed, 1 skipped**, lint and type-check green, exit 0.
 - Database: `orchestrator_test_hq_w_346`. Environment: `SECURITY_STANDARDS_DIR` set to the
   fixture, and `PGTZ=UTC`.
 - At `3724916a`, before HQ's (B): 15,301 passed, 1 skipped.
@@ -289,7 +290,7 @@ Line numbers are at the round's final commit.
   `_earlier_problems` (`:412`) require `type(n) is int`. That refuses a bool, as the handoff
   asked, and a float such as `1.0`, which also equals 1 (a code-review nit). The carrier and the
   emitter don't let a bool fill an earlier role.
-- **Amendment 39's correction paragraphs** (`docs/decisions/0055-…md`, from line 7642).
+- **Amendment 39's correction paragraphs** (`docs/decisions/0055-…md`, from line 7644).
   - The (B) paragraph no longer says it "closes one more path". A new paragraph (line 7656)
     describes the delete step, then states the rule as built: the approval the command compared
     with is revision N-1's, and at the carry a verified chain event must back it. A writer without
@@ -336,11 +337,12 @@ a no-op of its check, with `__pycache__` cleared around it. The tree was clean a
 
 ### Real data
 
-After the change, I ran `reissue` (`/tmp/w348/smoke.py`) against the seven covered packages. It
-read intent-packages `origin/main` `133943af` and change-manager `origin/main` `703d1a7e` through
+At the pushed head `8dca41f1`, I ran `reissue` (`/tmp/w348/smoke2.py`, loading with the
+production `load_package`) against the seven covered packages, and checked that each package's id
+is `rotation-<its credential_id>`. It read intent-packages `origin/main` `133943af` and change-manager `origin/main` `703d1a7e` through
 git only, and the orchestrator registry at this repository's `origin/main`. All seven refuse
 nothing: operator (revision 2), observer (3), drift-reporter (3), full (3), read (4), propose (2)
-and observe (2). Each lineage has its last approval on N-1, so the N-1 rule refuses none of them,
+and observe (2). Every id matches its credential. Each lineage has its last approval on N-1, so the N-1 rule refuses none of them,
 and I asked no question.
 
 ### Checks
@@ -351,8 +353,8 @@ and I asked no question.
   was 15,356. The commit after `de3eb62e` changes only reports.
 - `code-standards risk`: `normal`.
 - `/code-review` (high) on `3f189381..d41a71b5`: five nits.
-  - Fixed: the comment on the id check, the emitter list's name, float revisions, and the
-    guard's comment.
+  - Changed: the comment on the id check, the emitter list's name, float revisions, and the
+    guard's comment (the guard itself kept, as defense in depth).
   - Kept: the N-1 narrowing is the handoff's rule. Sharing one N-1 helper across emitter, carrier
     and command would break the carrier's import boundary, which lets it import only
     `standing_approval`.

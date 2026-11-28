@@ -58,12 +58,17 @@ I left the exit 2 on a missing infraops `last_rotated` key unchanged, as instruc
   - The first pass showed the two "before the tip" bound mutants surviving. Once each role is
     picked by exact revision, the bound decides nothing, so I removed it in the carrier and the
     emitter rather than keep a check no test can fail.
-- **Real data.** After the change, I ran `reissue` over the seven covered packages: intent-packages
-  `origin/main` `133943af` and change-manager `703d1a7e`, read through git only. All seven refuse
-  nothing, and each has its last approval on N-1, so the stop condition didn't fire.
+- **Real data.** At the pushed head `8dca41f1`, I ran `reissue` over the seven covered packages
+  with the production `load_package`: intent-packages `origin/main` `133943af` and change-manager
+  `703d1a7e`, read through git only. All seven refuse nothing, each has its last approval on N-1,
+  and each package's id is `rotation-<its credential_id>`, so the stop condition didn't fire.
 - **`code-standards risk`:** `normal`.
-- **`/code-review` (high):** five nits. Four are fixed. On the fifth, I kept the narrowing,
-  because it's the handoff's rule.
+- **`/code-review` (high):** five nits.
+  - Changed: the comment on the id check, the emitter list's name, and float revisions.
+  - Kept, with a clarifying comment: the guard ahead of the per-role loop, as defense in depth.
+  - Declined: a shared N-1 helper, because the carrier's import boundary lets it import only
+    `standing_approval`.
+  - Kept: the N-1 narrowing, because it's the handoff's rule.
 
 ## Files changed
 
@@ -100,7 +105,10 @@ I left the exit 2 on a missing infraops `last_rotated` key unchanged, as instruc
    the carrier doesn't pin, is carried. The amendment states this.
 3. **Setup deviation.** I used a fast-forward merge in place of `git reset --hard`, which was
    denied. The resulting commit is the same.
-4. **Teardown.** I've left the test database `orchestrator_test_hq_w_348` and this worktree for HQ
+4. **Reads outside the worktree.** I ran `git fetch` (refs only) in the local intent-packages and
+   change-manager clones, to read lineages and registry rows for the real-data run. My only GitHub
+   call was `git push`.
+5. **Teardown.** I've left the test database `orchestrator_test_hq_w_348` and this worktree for HQ
    to remove. The scratch scripts are in `/tmp/w348`.
 
 ## Standards followed
