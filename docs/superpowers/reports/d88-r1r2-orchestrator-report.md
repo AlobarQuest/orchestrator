@@ -359,6 +359,173 @@ and I asked no question.
     and command would break the carrier's import boundary, which lets it import only
     `standing_approval`.
 
+## Fix round 2
+
+Worker W-349, handoff `d88-r1r2-orchestrator-fix-2`, round 2 of 2. I started from
+`18c68728` with `git merge --ff-only` (the handoff's command). The code is at `cb407c9d`, pushed
+to `hq/d88-r1r2-orchestrator` as a fast-forward.
+
+### The finding
+
+The Opus review of `18c68728` found a swap. A writer of intent-packages `main` without the append
+password did the following:
+
+1. Swapped revision N-1's lineage approval for a `devon` approval of forged content X.
+2. Had the command and a cycle approve a tip equal to X.
+3. Restored the real approval.
+
+The carrier then verified every approval and carried a tip that no approved revision holds. The
+command takes `last_approval(lineage)` with no chain check, so the fix is at carry time. Nothing the
+carry compares with comes from the command's run any more.
+
+### Changes
+
+- **Emitter** (`src/orchestrator/package_sources.py`):
+  - `_earlier_approvals` (`:470`) now takes the package's `checkout`. For a verified
+    `last_earlier` entry only, it adds `content` (`:506`), or `content_reason` when the read fails.
+    It still refuses nothing.
+  - `_content_at` (`:512`) reads `package.yaml` at the approval's commit with
+    `git show <sha>:./package.yaml`.
+  - Only a 40-character lowercase hash reaches git (`_COMMIT_RE`, `:40`). A lineage commit is the
+    writer's word, and one starting with `-` would be an option.
+  - When the clone lacks the commit, `_content_at` fetches it by sha:
+    `git fetch --quiet --depth 1 origin <sha>`. It does this only when the clone is already
+    shallow (`:522`), so a person's full clone is never made shallow.
+  - A YAML error becomes a fixed reason (`:534`), so the parser's quote of the file isn't relayed.
+  - `_git_read` (`:538`) captures git's output, never relays its stderr, sets a 30-second timeout
+    and `GIT_TERMINAL_PROMPT=0`, and turns any failure into `None`.
+  - `_parse_yaml` (`:130`) is split out of `_read_yaml`, so `git show`'s text parses with the
+    tip's loader (`_NoDatesLoader`).
+- **Launcher:** unchanged. The fetch is in the emitter, which the carrier runs. It inherits the
+  launcher's git environment (the `http.https://github.com/.extraheader` credential that
+  `sds_git_credential` exports) and the clone's `origin`. So it adds no credential, network path or
+  remote. The fetch needs `contents: read`, which the mint already grants for the clone.
+- **Carrier** (`src/work_carrier/standing.py`):
+  - `_earlier_backed` now also returns the verified `last_earlier` entry.
+  - `_pinned_to_last_earlier` (`:294`, called at `:190` after the carry form and `_earlier_backed`)
+    refuses unless `content` is a mapping (`:304`). The reason is the emitter's, or a fixed phrase
+    when the emitter stated none (`:307`).
+  - It then refuses unless `package_hash(content)` equals the verified entry's `approved_hash`
+    (`:310`).
+  - It then runs `proposer_revised(tip, content, <verified entry>)` (`:317`) and
+    `no_new_copy(entry, tip, content)` (`:318`), imported from `rotation_proposer.standing_approval`,
+    and refuses on either. `proposer_revised` runs first, because `no_new_copy` raises on another
+    package's destinations.
+  - The observation's facts name the events relied on, never the content.
+- **Command:** unchanged. Its comparison is advisory, and the amendment says so.
+- **Guard** (`tests/architecture/test_intent_edges.py`):
+  - The module now states four subprocess commands, and exactly four `_git_read` reads:
+    `cat-file -e`, `rev-parse --is-shallow-repository`, `fetch --quiet --depth 1 origin`, and
+    `show`.
+  - YAML is parsed only in `_read_yaml` and `_content_at`.
+  - Controls show that a new git read or a new YAML parse is reported.
+- **Docs:**
+  - Amendment 39: reading 8 is rewritten (`:7446`), the false "As built … can't forge it" sentence
+    is corrected (`:7666`), a fix-round-2 paragraph is added (`:7675`), and residual (b) is
+    restated.
+  - `docs/operations/rotation-proposer.md`: the carrier paragraph, and a new `last_earlier`
+    content paragraph.
+  - Root `CLAUDE.md`, `src/rotation_proposer/CLAUDE.md`, and the module docstrings of
+    `standing_approval.py` and `standing.py`.
+
+**N-1 approved by the policy (test 6), decided from the amendment.** Amendment 39 requires a named
+person only on revision 1 (`NAMED_APPROVERS`). `_earlier_problems` admits a policy approver before
+the tip. A policy-approved N-1's content is chain-verified and hash-bound like a person's, so it
+passes. A policy-approved N-1 was itself carried against its own N-1, and so on back to revision 1,
+which a named person approved.
+
+### Tests
+
+| # | Test | Result |
+| --- | --- | --- |
+| 1 | `test_the_swap_refuses_at_the_content_check[2]` and `[3]` (`tests/work_carrier/test_last_earlier_content.py:244`). These use a real git origin with forged X committed on `main`, a `--depth 1` clone, the real emitter, a JSON round trip, and `standing.check`. | Refuses: `proposer_revised (the tip differs from the approved revision in constraints)`. The control `test_an_honest_reissue_passes_with_n_1_fetched_into_the_shallow_clone[2]` and `[3]` (`:204`) passes. |
+| 2 | `test_content_hashing_right_but_another_package_s_refuses` (`:411`) | Refuses at `proposer_revised`, naming `package_id`. |
+| 3 | `test_content_whose_revision_isn_t_n_1_refuses` (`:423`) | Refuses: "the package at the approval's commit isn't the approved revision". |
+| 4 | `test_content_that_isn_t_a_mapping_refuses` (missing, null, list, string; `:394`), `test_content_edited_by_one_field_after_the_emitter_read_it_refuses` (`:403`), and `test_a_verified_entry_without_content_or_reason_still_names_a_cause` (`:335`) | Each refuses. |
+| 5 | `test_the_round_trip_keeps_the_emitter_s_hash` (`:453`). It uses a real-shaped package with reversed key order, `None`, ints and bools. Every content-carrying test also round-trips the payload through JSON. | The carrier's `package_hash` equals the emitter's `canonical_package_hash`. A float is refused by both. |
+| 6 | `test_n_1_approved_by_the_policy_passes` (`:261`) | Passes, as decided. |
+| 7 | `test_a_commit_missing_from_the_clone_and_origin_refuses_by_name` (`:272`), `test_a_commit_without_the_package_file_refuses_by_name` (`:288`), `test_a_package_file_that_doesn_t_parse_refuses_with_a_fixed_reason` (`:320`), `test_a_full_clone_is_never_made_shallow` (`:301`), `test_only_a_full_hash_reaches_git` (`:344`), and `test_the_emitter_fetches_n_1_s_commit_alone` (`:220`) | Each refuses by its fixed reason. A full clone stays full. An option-shaped commit never reaches git. Only N-1's commit is fetched. |
+| 8 | `test_the_intake_routes_neither_store_nor_return_the_earlier_approvals` (`tests/api/test_package_intake_api.py:206`). It covers `POST /package-intakes` and `POST /staged-intakes`, with a real package as `content`. | Both return 201. Neither response, and no row of any table (a whole-database scan that is shown to see the staged row), holds the key or the content. The body is under 64 KiB. The app sets no body limit, and the real payloads measure 23 to 31 KB. |
+| 9 | `tests/architecture/test_intent_edges.py` (`:223`, `:229`, `:233`, controls `:316`, `:323`), `test_layer_manifest.py`, and `test_layering.py` | Pass. The new test file is in the existing `tests/work_carrier/**` layer pattern. |
+
+Existing fixtures changed so the passing controls carry content: `_earlier_entries` in
+`tests/work_carrier/test_standing.py` takes the N-1 content. The emitter unit tests in
+`tests/cli/test_earlier_approvals.py` now pass a checkout and assert that only a verified N-1
+entry reads content (`:128`). `test_the_emitter_s_entries_are_what_the_carrier_reads` moved into
+the git-backed tests, because it needs a real commit to read.
+
+### Mutation result
+
+The round-1 script, with this round's mutants added (`/tmp/w349/mutate.py`): **86 mutants, 86
+killed, 0 survivors**.
+
+- Fifteen mutants are new:
+  - Carrier: the mapping check, the hash check, `proposer_revised` removed,
+    `proposer_revised` against a lineage-derived approval, `no_new_copy` removed, the pin not
+    called, and the cause fallback.
+  - Emitter: content not attached, content read for an unverified entry, the hash-shape check, the
+    fetch, the shallow guard, the `show` failure, and the fixed YAML reason.
+  - Intake: `extra="allow"` on `PackageIntakeRegistration`.
+- Two sites from earlier rounds were repointed because the code they matched moved: "earlier
+  approvals checked" and the fetch. Both were then killed.
+- The first run showed two of the new mutants surviving, the verified-only guard and the `show`
+  failure. I added the tests that kill them. The shallow-guard mutant needed a test whose origin
+  would serve the commit, which I also added.
+- `__pycache__` was cleared around each mutant, and the tree was clean after the run.
+
+### Lineage fields a `main` writer controls, and what refuses a forged value
+
+| Field | Read by | What refuses a forged value |
+| --- | --- | --- |
+| Tip approval: `revision`, `approver`, `approved_hash`, `commit`, `event_id` | Emitter, carrier (`_verified_approval`), `policy_approved_reissue` | Field-for-field match to the chain-verified event the emitter matched. The approver must be `policy:non-software-operational@`. |
+| Tip approval: `approved_at` | Emitter (presence only) | Not trusted. The payload's `approved_at` is the chain event's timestamp. |
+| Revision 1 approval: five fields | Emitter (`revision_1` role), carrier (`_earlier_backed`), carry form | Field-for-field match to a verified event. The approver must be in `NAMED_APPROVERS`. |
+| Revision N-1 approval: five fields | Emitter (`last_earlier`), carrier | Field-for-field match to a verified event. The content read at `commit` must hash to the verified `approved_hash` (the binding). `commit` is only where to look, and must be 40 hex. |
+| Intermediate approvals (revisions 2 to N-2) | Carry form (`_earlier_problems`: on the listed hash, named or policy, at most once) | Not chain-verified, and nothing compares with them, so a forged one can only cause a refusal. |
+| `approved_at` of earlier approvals | Command (`rotated_before`) | A reported fact, never a condition. |
+| `revisions[].revision` | Carry form | Must be exactly 1 to N, typed `int`. N comes from the hash-bound tip. |
+| `revisions[].hash` | Carry form | An earlier approval must be on its listed hash. For revision 1 and N-1 that hash is chain-bound, so a forged listed hash refuses. |
+| `package_id` | Carry form | Must equal the tip's. The tip's is hash-bound, matched to the event's `source.ref`, and must be `rotation-<credential_id>`. |
+| `current_state` | Emitter (`approved`), command (`ready_for_review`) | Refusal only. `status` isn't in the hash, and no pass depends on it. |
+| The command's `last_approval(lineage)` and its content | Command only | Advisory. The carrier re-derives N-1 from verified events and doesn't read the command's result. |
+
+### Real data
+
+`/tmp/w349/realdata.py`, at the code head `cb407c9d`, ran the full carry path with content for the
+seven covered packages. It read intent-packages `origin/main` `fbc5f2b0`, one dependency bump after
+the reviewer's `133943af`, change-manager `origin/main` `703d1a7e`, and this repository's
+`origin/main` registry, all through git reads. For each package it did the following:
+
+1. Took a `--depth 1` clone of a scratch mirror.
+2. Simulated the policy approval of the tip.
+3. Ran the real emitter, which fetched the real N-1 commit by sha, then a JSON round trip, then
+   `standing.check`.
+
+All seven pass: operator (revision 2), observer (3), drift-reporter (3), full (3), read (4),
+propose (2) and observe (2). Every N-1 approver is `devon`, and every N-1 content hashes to its
+`approved_hash`. Six of the seven N-1 commits were absent from the shallow clone and were fetched.
+The seventh was a commit an earlier package's fetch had already brought in. Payloads are 23 to 31
+KB. The stop condition didn't fire.
+
+Separately, I fetched one real N-1 commit by sha (change-manager read bearer, `272aa069`) into a
+`--depth 1` clone of `github.com/AlobarQuest/intent-packages`. I ran the fetch from the package
+subdirectory, as the emitter runs it, and `git show <sha>:./package.yaml` then read it. That proves
+GitHub serves the fetch the emitter makes.
+
+### Checks
+
+- `make check` at `5f414fbc`: 15,384 passed, 1 skipped, lint and type-check green, exit 0.
+- `make check` at `cb407c9d`, the code head, on a clean tree: **15,387 passed, 1 skipped**, lint
+  and type-check green, exit 0. The database was `orchestrator_test_hq_w_349`, with
+  `SECURITY_STANDARDS_DIR` at the fixture and `PGTZ=UTC`.
+- `code-standards risk`: `normal`.
+- `/code-review` (high) on `18c68728..5f414fbc` found five nits and no correctness bug.
+  - Fixed: the YAML text leak, fetching into a full clone, and the `(None)` reason.
+  - Declined: `GIT_SSH_COMMAND` batch mode, because the carrier's remote is HTTPS with
+    `GIT_TERMINAL_PROMPT=0`, and overriding a person's SSH command would break their setup.
+  - Declined: deduplicating the rule's statements across docstrings and CLAUDE.md files, because
+    each states the rule for its own reader, as earlier rounds did.
+
 ## Standards followed
 
 - **Code Brain rule 3 (structured JSON logs to stdout).** The one line I added is the command's
@@ -393,3 +560,22 @@ Fix round 1 keeps each standard:
   never a value.
 - **Rules 591 to 593.** No fixture or commit holds anything token-shaped.
 - **Rule 3, 1032 and 212.** The round adds no log line, no exposure state and no endpoint.
+
+Fix round 2 keeps each standard:
+
+- **Rule 3.** The round adds no log line.
+- **Rule 4.** Every new read that fails is a named refusal, never a pass:
+  - At the emitter: a commit that isn't a full hash, a commit that is missing or wasn't fetched, a
+    missing file, or YAML that doesn't parse. Each is a fixed reason in `content_reason`.
+  - At the carrier: missing or non-mapping content, a hash mismatch, `proposer_revised`, or
+    `no_new_copy`.
+  - `_git_read` catches only `OSError` and `TimeoutExpired`, and returns `None`. Each caller turns
+    that into a refusal.
+- **Rule 5.** Reasons are fixed strings or condition names. git's stderr and the YAML parser's text
+  are never relayed. The content is a package (no secret values), and it is kept out of the
+  observation and out of every intake table and response (test 8).
+- **Rules 591 to 593.** No fixture or commit holds anything token-shaped. The fetch uses the
+  launcher's existing environment credential, and no token is in an argument or a file.
+- **Rule 1032.** The round touches no exposure state.
+- **Rule 212.** The round adds no endpoint. The fetch goes to the clone's existing
+  `https://github.com` origin.
