@@ -299,14 +299,20 @@ def test_a_commit_without_the_package_file_refuses_by_name(
 
 
 def test_a_full_clone_is_never_made_shallow(tmp_path: Path) -> None:
-    """A person's full clone lacking the commit is refused by name, and stays a full clone."""
+    """A person's full clone lacking the commit is refused by name and stays a full clone, even
+    though its origin would serve the commit by sha."""
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    _git(origin, "init", "--quiet", "-b", "main")
+    _git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+    _git(origin, "commit", "--quiet", "--allow-empty", "-m", "root")
     full = tmp_path / "full"
-    full.mkdir()
-    _git(full, "init", "--quiet", "-b", "main")
-    _git(full, "commit", "--quiet", "--allow-empty", "-m", "root")
-    _git(full, "remote", "add", "origin", f"file://{tmp_path / 'nowhere'}")
+    _git(tmp_path, "clone", "--quiet", f"file://{origin}", str(full))
+    _git(origin, "checkout", "--quiet", "-b", "later")
+    _git(origin, "commit", "--quiet", "--allow-empty", "-m", "later")
+    later = _git(origin, "rev-parse", "HEAD")
     with pytest.raises(package_sources.PackageSourceError) as refused:
-        package_sources._content_at(full, "f" * 40)
+        package_sources._content_at(full, later)
     assert str(refused.value) == "the approval's commit isn't in the checkout and wasn't fetched"
     assert _git(full, "rev-parse", "--is-shallow-repository") == "false"
 
