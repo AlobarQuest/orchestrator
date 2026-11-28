@@ -411,9 +411,9 @@ line (`fact: rotated_before`) gives it, the day revision 1 was approved, and whe
 on or after the second. An infraops read that fails still exits 2.
 
 The carrier runs `carry_reissue` on a policy-approved revision above 1: every condition but
-`proposer_revised` and `no_new_copy`, which need the approved revision's content its depth-1 clone
-doesn't hold (amendment 39 reading 8), with `policy_approved_reissue` in place of
-`reissue_lineage`. That requires the tip's one approval to be the policy's, on the package's hash,
+`proposer_revised` and `no_new_copy`, with `policy_approved_reissue` in place of
+`reissue_lineage`, and then those two itself on revision N-1's verified content (the following
+paragraphs). That requires the tip's one approval to be the policy's, on the package's hash,
 and to equal the approval the emitter matched to a verified chain event field for field. The
 carrier also refuses a package whose `profile_fields.credential_id` isn't the one its id names
 (`rotation-<credential_id>`). Its
@@ -431,8 +431,21 @@ chain read, and states them in the payload's `earlier_approvals`, each with `ver
 entries are verified and equal the lineage's approvals field for field, and the refusal names
 which approval is unbacked; it runs after the carry form, so a reissue of the wrong shape is
 reported by its own condition. The observation's facts then name each earlier role's event id and
-commit (`earlier_approvals`). Every other payload, a policy-approved bump's among them, has no
-`earlier_approvals`, and the intake route ignores the key.
+commit (`earlier_approvals`), never the content. Every other payload, a policy-approved bump's
+among them, has no `earlier_approvals`, and both intake routes ignore the key: the request model
+drops it, so nothing stores or returns it.
+
+The `last_earlier` entry, once verified, also carries `content`: revision N-1's `package.yaml` as
+it stood at the verified approval's commit, which the emitter reads with `git show` from the
+package's checkout. The carrier's clone is `--depth 1`, so a commit it lacks is fetched by sha
+from the clone's `origin` (`git fetch --depth 1`), with the remote and credential the clone
+already used. Only a 40-character lowercase hash reaches git. When the read fails the entry
+carries `content_reason` instead, and the carrier refuses by that reason. The carrier refuses
+unless the content hashes to the verified approval's `approved_hash`; that hash is the binding,
+and the commit is only where to look. It then runs `proposer_revised` (against the verified entry,
+never the lineage's last approval) and `no_new_copy` on it and refuses on either. The command's
+own run of those two compares with the lineage's last approval, which is the lineage's word, so it
+is advisory.
 
 The carrier matches the lineage's one approval on the payload's revision, wherever the lineage
 lists it, and refuses a lineage that records an approval of a later revision.

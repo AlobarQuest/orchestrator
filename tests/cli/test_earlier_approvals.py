@@ -20,15 +20,21 @@ import pytest
 import yaml
 
 from orchestrator import package_sources
-from orchestrator.package_sources import (
-    VerifiedApproval,
-    _earlier_approvals,
-    load_package_intake_payload,
-)
+from orchestrator.package_sources import VerifiedApproval, load_package_intake_payload
 from tests.rotation_proposer import test_reissue_approval as reissue_fixtures
 
 PACKAGE_ID = "rotation-orchestrator-operator-bearer"
 POLICY = "policy:non-software-operational@v5"
+# No git repository: a verified N-1 entry states why it carries no content.
+NO_CHECKOUT = Path("/nonexistent-intent-packages-checkout")
+
+
+def _earlier_approvals(
+    package_id: str, revision: object, approvals: object, chain: Any
+) -> list[dict[str, object]]:
+    return package_sources._earlier_approvals(
+        package_id, revision, approvals, chain, checkout=NO_CHECKOUT
+    )
 
 
 def approval(revision: int, **fields: Any) -> dict[str, Any]:
@@ -90,6 +96,8 @@ def test_both_earlier_approvals_backed_by_events_are_verified() -> None:
         **_fields(approvals[1]),
         "verified": True,
         "reason": None,
+        # Only N-1's entry carries content, read from git; this checkout has none.
+        "content_reason": "the approval's commit isn't in the checkout and wasn't fetched",
     }
 
 
@@ -103,7 +111,8 @@ def test_a_revision_2_states_revision_1_in_both_roles() -> None:
     approvals = [approval(1), approval(2, approver=POLICY)]
     roles = _roles(_earlier_approvals(PACKAGE_ID, 2, approvals, lambda: [event(approvals[0])]))
     assert roles["revision_1"]["verified"] is True
-    assert roles["last_earlier"] == {**roles["revision_1"], "role": "last_earlier"}
+    latest = {k: v for k, v in roles["last_earlier"].items() if k != "content_reason"}
+    assert latest == {**roles["revision_1"], "role": "last_earlier"}
 
 
 @pytest.mark.parametrize("role,index", [("revision_1", 0), ("last_earlier", 1)])

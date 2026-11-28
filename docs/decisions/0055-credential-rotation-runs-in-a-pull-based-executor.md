@@ -7443,12 +7443,16 @@ before 2026-11-28, and amendment 18's hand-over note says "Nothing has proved it
 7. **The approver string doesn't change.** A D-88 approval records
    `policy:non-software-operational@v<N>`, as a D-34 one does; the intent-packages pull request,
    the chain event and the carrier's observation name which standing answer applied.
-8. **The carrier checks what its depth-1 clone can see.** The work carrier clones intent-packages
-   with `--depth 1` (`scripts/run-work-carrier.sh` line 302), so it can't read the last approved
-   revision's content. As amendment 22 item 3 lets the carry form skip infraops, the reissue carry
-   form skips the content comparison and relies on the command's, which runs before the policy
-   approval and is cited in its pull request. The carrier still checks the lineage, the type, the
-   plan, the destinations, the authority and the excluded identities.
+8. **The carrier compares the tip with the verified revision N-1.** The work carrier clones
+   intent-packages with `--depth 1` (`scripts/run-work-carrier.sh` line 302), so the last approved
+   revision's commit isn't in its clone. The emitter reads that revision's `package.yaml` at the
+   approval's commit with `git show`, fetching the one commit by sha from the clone's `origin`
+   (`git fetch --depth 1`, the remote and credential the clone already used) when the clone lacks
+   it, and states it in the payload. The carrier runs `proposer_revised` and `no_new_copy` on it
+   only once it hashes to the chain-verified approval's `approved_hash`. It also checks the
+   lineage, the type, the plan, the destinations, the authority and the excluded identities. The
+   command's run of the two comparisons, before the policy approval, is advisory (fix round 2 on
+   #839).
 
 #### The plan
 
@@ -7659,22 +7663,37 @@ and then delete the forgery from `lineage.yaml`. Revision 1's real approval was 
 earlier one, and it was verified. So the last earlier approval must be revision N-1's, by
 revision, never the last one listed: in the command's `reissue_lineage`, in the carry form's
 `policy_approved_reissue`, in the carrier's `_earlier_backed`, and in the emitter's `last_earlier`
-role. A lineage whose revision N-1 is unapproved refuses, so it goes to Devon by name. As built,
-the rule is this: the approval the command compared with is revision N-1's, and at the carry that
-approval must be one a verified chain event backs. A writer without the append password can't
-forge it, and can't remove it without the reissue refusing. Every covered lineage at
+role. A lineage whose revision N-1 is unapproved refuses, so it goes to Devon by name. That rule
+alone didn't make the comparison trustworthy, as the next paragraph records: the command reads
+whatever approval of N-1 the lineage holds when it runs, with no chain check, and a writer could
+swap it before the run and restore it after. Every covered lineage at
 intent-packages `133943af` has its last approval on N-1, and `reissue` refuses nothing on any of
 the seven. The same round makes the carrier refuse a package whose `profile_fields.credential_id`
 isn't the one its id names (`rotation-<credential_id>`), and makes the lineage checks refuse a
 bool revision by type, because `True` equals 1.
 
+Fix round 2 on #839 (an Opus review of `18c68728`, 2026-11-28; HQ's design) closes the swap. A
+writer of intent-packages `main` without the append password commits content X, sets the tip
+equal to X apart from the allowed fields, replaces revision N-1's lineage approval and listed hash
+with a `devon` approval of X, lets the command and a cycle approve the tip, and restores the real
+approval. The emitter then verified every approval, and the carrier carried a tip no approved
+revision holds. So nothing the command read from the lineage is trusted at the carry. For the
+`last_earlier` role, once its approval is verified, the emitter reads revision N-1's
+`package.yaml` at that approval's commit (fetching the commit by sha into the shallow clone when
+it is missing) and states it as the entry's `content`, or states why in `content_reason`. The
+carrier refuses unless the content is a mapping that hashes to the verified `approved_hash`, then
+runs the proposer's own `proposer_revised` (against the verified entry, never the lineage's last
+approval) and `no_new_copy`, and refuses on either. A revision N-1 the policy approved passes like
+a person's: its content is bound the same way, and only revision 1 must be a named person's. The
+command doesn't change; its comparison is advisory.
+
 Two residuals stay, and neither is a new acceptance. First, the rotation root can append a
 `package.approved` event itself, through the broker's token and the append password (W-328's #826
 concern 1, D-84 (9) A, the D-83 standing answer item 1). It reopens in the security phase. Second,
-nothing ties the command's passing run to the tip's approval. The carrier can't run
-`proposer_revised` or `no_new_copy` (reading 8), so it pins less of a reissue than D-34's carrier
-pins of a lane revision 1. That carrier pins the whole content: `proposer_generated` re-renders
-the package from the registry row and refuses any difference. The reissue carrier pins only the
-plan, the destinations, the authority, the reach, and the package's id against its credential. A
-tip the command never saw, which differs from revision N-1 in any other field (its wording, for
-example), is carried.
+the carrier pins the whole tip to the verified revision N-1 apart from `revision`, `status`,
+`profile_fields.occurrence` and `profile_fields.destinations`. The destinations are limited by
+`no_new_copy` (no written copy N-1 didn't list) and `destinations_equal` (exactly the registry
+row's). Nothing ties the command's passing run to the tip, and
+that no longer weakens the carry, because every input the carry compares with is the tip's own
+content or content bound to a chain-verified event. D-34's carrier still pins more of a lane
+revision 1: `proposer_generated` re-renders the whole package from the registry row.

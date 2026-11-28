@@ -3,16 +3,20 @@
 `orchestrator.package_sources` verifies an approved intent package before it composes an intake
 payload. Its whole outbound surface is stated here, from its source:
 
-* three subprocess commands: `git rev-parse HEAD` (the package's git head), the sibling
-  `intent_packages verify-approval`, and `orchestrator.factory_chain_read` (the database chain,
-  under the read password). The file chain's `factory_events verify` is not among them: the
-  database is the chain of record;
+* four subprocess commands: `git rev-parse HEAD` (the package's git head), the sibling
+  `intent_packages verify-approval`, `orchestrator.factory_chain_read` (the database chain,
+  under the read password), and `_git_read`'s `git -C <checkout> ...`. The file chain's
+  `factory_events verify` is not among them: the database is the chain of record;
+* `_git_read` runs exactly three git reads, for revision N-1's package at its verified approval's
+  commit (fix round 2 on #839): `cat-file -e`, a `fetch --depth 1` from the clone's own `origin`
+  (the one network path, with the remote and credential the clone already used), and `show`;
 * no HTTP client, socket or other network import;
 * seven environment variables: two of them FE-1's chain passwords (the read password selects the
   database chain, and without it the read refuses), and three its retired whole-DSN variables,
   which refuse by name (ADR-0055 amendment 26);
 * files read: the package's `package.yaml` and `lineage.yaml`, and the security-standards agent
-  registry. No events file is read.
+  registry, and YAML parsed only from those reads and from `git show`'s `package.yaml`. No events
+  file is read.
 
 `orchestrator.factory_chain_read`, the database read it runs, is stated beside it: no subprocess,
 no environment variable of its own (FE-1's `chain` reads the password and settings), three lazy
@@ -40,8 +44,17 @@ SUBPROCESS_COMMANDS = frozenset(
         ("git", "-C", "<expr>", "rev-parse", "HEAD"),
         ("<expr>", "-m", "intent_packages", "verify-approval", "<expr>"),
         ("<expr>", "-m", "orchestrator.factory_chain_read"),
+        ("git", "-C", "<expr>", "<expr>"),
     }
 )
+GIT_READS = frozenset(
+    {
+        ("cat-file", "-e", "<expr>"),
+        ("fetch", "--quiet", "--depth", "1", "origin", "<expr>"),
+        ("show", "<expr>"),
+    }
+)
+YAML_PARSERS = frozenset({"_read_yaml", "_content_at"})
 NETWORK_ROOTS = frozenset(
     {"httpx", "requests", "urllib", "urllib3", "http", "socket", "aiohttp", "ftplib", "smtplib"}
 )
@@ -175,6 +188,26 @@ def yaml_reads(source: str) -> frozenset[str]:
     return frozenset(found)
 
 
+def git_reads(source: str) -> frozenset[tuple[str, ...]]:
+    """What each `_git_read(checkout, ...)` call is handed after the checkout, as written."""
+    return frozenset(
+        tuple(_render(arg) for arg in call.args[1:])
+        for call in _calls(ast.parse(source))
+        if _dotted(call.func) == "_git_read"
+    )
+
+
+def yaml_parsers(source: str) -> frozenset[str]:
+    """The functions that call `_parse_yaml`, by name."""
+    tree = ast.parse(source)
+    return frozenset(
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef)
+        and any(_dotted(c.func) == "_parse_yaml" for c in _calls(node))
+    )
+
+
 def path_parts(source: str, function: str) -> frozenset[str]:
     """The string constants a function builds its path from."""
     tree = ast.parse(source)
@@ -187,10 +220,18 @@ def path_parts(source: str, function: str) -> frozenset[str]:
 # ---- The rows -------------------------------------------------------------------------------
 
 
-def test_the_module_runs_exactly_three_subprocess_commands() -> None:
+def test_the_module_runs_exactly_four_subprocess_commands() -> None:
     commands = subprocess_commands(SOURCE)
-    assert len(commands) == 3
+    assert len(commands) == 4
     assert set(commands) == SUBPROCESS_COMMANDS
+
+
+def test_the_git_reads_are_three_and_fetch_only_from_origin() -> None:
+    assert git_reads(SOURCE) == GIT_READS
+
+
+def test_yaml_is_parsed_only_from_the_stated_reads() -> None:
+    assert yaml_parsers(SOURCE) == YAML_PARSERS
 
 
 def test_processes_are_reached_only_through_plain_imports() -> None:
@@ -228,7 +269,7 @@ def _widen(old: str, new: str) -> str:
 
 def test_control_a_fourth_subprocess_command_is_reported() -> None:
     widened = SOURCE + '\n\ndef _extra() -> None:\n    subprocess.run(["curl", "http://x"])\n'
-    assert len(subprocess_commands(widened)) == 4
+    assert len(subprocess_commands(widened)) == 5
 
 
 def test_control_the_file_chain_verify_is_reported() -> None:
@@ -272,6 +313,18 @@ def test_control_a_new_yaml_file_is_reported() -> None:
     assert yaml_reads(widened) != YAML_READS
 
 
+def test_control_a_new_git_read_is_reported() -> None:
+    widened = _widen('"fetch", "--quiet"', '"fetch", "--unshallow", "--quiet"')
+    assert git_reads(widened) != GIT_READS
+    pushed = SOURCE + '\n\ndef _extra(p: Path) -> None:\n    _git_read(p, "push", "origin")\n'
+    assert ("push", "origin") in git_reads(pushed)
+
+
+def test_control_a_new_yaml_parse_is_reported() -> None:
+    widened = SOURCE + '\n\ndef _extra(t: str) -> None:\n    _parse_yaml(t, "x.yaml")\n'
+    assert yaml_parsers(widened) == YAML_PARSERS | {"_extra"}
+
+
 def test_control_the_path_check_finds_its_function() -> None:
     assert path_parts(SOURCE, "_security_registry_dir")
 
@@ -310,7 +363,7 @@ def test_control_check_output_and_a_held_argv_are_reported() -> None:
         + '    argv = ["id"]\n    subprocess.run(argv)\n'
     )
     commands = subprocess_commands(widened)
-    assert len(commands) == 5
+    assert len(commands) == 6
     assert set(commands) != SUBPROCESS_COMMANDS
     assert ("subprocess.check_output",) in commands
     assert ("subprocess.run",) in commands

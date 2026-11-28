@@ -21,9 +21,11 @@ command runs `reissue` and the carrier `carry_reissue`: the row is SDS-rotated, 
 revision 1 was approved by a named person (`NAMED_APPROVERS`), the destinations equal the
 registry's, and the authority and reach are the type's standard ones. The command also compares
 the tip with the last approved revision, read at that approval's commit (`proposer_revised`,
-`no_new_copy`); the carrier's depth-1 clone can't, so it relies on the command's run (amendment 39
-reading 8). infraops' `last_rotated` is a reported fact for a reissue (`rotated_before`), never a
-condition (HQ's call on #838).
+`no_new_copy`), but that approval is the lineage's word, so the command's comparison is advisory.
+The carrier runs the same two itself on revision N-1's content, which the emitter reads at the
+chain-verified approval's commit and which must hash to its verified `approved_hash` (amendment
+39, fix round 2 on #839). infraops' `last_rotated` is a reported fact for a reissue
+(`rotated_before`), never a condition (HQ's call on #838).
 
 A condition never catches an exception: anything the generator or the plan reader raises reaches
 the command, which exits 2, because a check it couldn't make is never a pass.
@@ -663,7 +665,8 @@ def carry_reissue(
 ) -> list[Condition]:
     """The carrier's form of `reissue` (amendment 39 reading 8): every condition but the two
     that need the last approved revision's content, with the lineage condition requiring the
-    tip's one approval to be the policy's and the emitter's verified one."""
+    tip's one approval to be the policy's and the emitter's verified one. The carrier runs those
+    two itself, once it holds revision N-1's verified content (`work_carrier/standing.py`)."""
     return [
         sds_rotated(entry),
         reissue_type(entry, package),

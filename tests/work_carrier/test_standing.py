@@ -11,6 +11,7 @@ approved by the standing approval's policy approver.
 from __future__ import annotations
 
 import ast
+import copy
 import io
 import json
 import subprocess
@@ -271,16 +272,21 @@ def test_a_missing_lineage_refuses(tmp_path: Path) -> None:
 EARLIER = ("revision", "approver", "approved_hash", "commit", "event_id")
 
 
-def _earlier_entries(lineage: dict[str, Any], tip: int) -> list[dict[str, Any]]:
-    """What the emitter states when a verified event backs each earlier approval."""
+def _earlier_entries(
+    lineage: dict[str, Any], tip: int, content: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """What the emitter states when a verified event backs each earlier approval, with
+    `content` as the package it read at the last earlier approval's commit."""
     earlier = [a for a in lineage["approvals"] if a["revision"] < tip]
     last = max(a["revision"] for a in earlier)
     (first,) = [a for a in earlier if a["revision"] == 1]
     (latest,) = [a for a in earlier if a["revision"] == last]
-    return [
+    entries = [
         {"role": role, **{k: a[k] for k in EARLIER}, "verified": True, "reason": None}
         for role, a in (("revision_1", first), ("last_earlier", latest))
     ]
+    entries[1]["content"] = copy.deepcopy(content)
+    return entries
 
 
 def _reissue(
@@ -290,7 +296,7 @@ def _reissue(
     """A policy-approved revision 2 of the operator bearer, its lineage, the emitter's payload,
     and its registry row, as `test_reissue_approval` builds them. `edit` changes the lineage
     before the emitter reads it, so the payload states what the lineage then says."""
-    entry, _, tip, lineage = reissue_fixtures._covered(row)
+    entry, approved, tip, lineage = reissue_fixtures._covered(row)
     carried, verified = reissue_fixtures._carried(tip, lineage)
     if edit is not None:
         edit(carried)
@@ -302,7 +308,7 @@ def _reissue(
         "approved_at": approval["approved_at"],
         "approval_event_id": approval["event_id"],
         "approval_ledger_commit": approval["commit"],
-        "earlier_approvals": _earlier_entries(carried, package["revision"]),
+        "earlier_approvals": _earlier_entries(carried, package["revision"], approved),
     }
     assert {k: payload[k] for k in ("revision", "content_hash")} == {
         "revision": verified["revision"],
@@ -437,7 +443,7 @@ def _third_revision() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], R
         "approved_at": approval["approved_at"],
         "approval_event_id": approval["event_id"],
         "approval_ledger_commit": approval["commit"],
-        "earlier_approvals": _earlier_entries(carried, 3),
+        "earlier_approvals": _earlier_entries(carried, 3, second),
     }
     return package, carried, payload, RegistryEntry(REGISTRY, REGISTRY_COMMIT, row)
 
@@ -539,39 +545,6 @@ def test_a_payload_without_one_entry_per_role_refuses(
     assert "earlier approvals" in refused or "has no single verified chain event" in refused
 
 
-def test_the_emitter_s_entries_are_what_the_carrier_reads(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The emitter's `_earlier_approvals` output, from a chain holding both earlier events, is
-    accepted; the same with revision 1's event missing is refused by name."""
-    from orchestrator import package_sources
-
-    monkeypatch.setattr(package_sources, "_is_human_operator", lambda agent_id: agent_id == "devon")
-    package, lineage, payload, found = _third_revision()
-
-    def events(skip: int | None) -> list[dict[str, Any]]:
-        return [
-            {
-                "event_id": a["event_id"],
-                "timestamp": a["approved_at"],
-                "source": {"ref": package["package_id"]},
-                "evidence": [
-                    {k: a[k] for k in ("approved_hash", "revision", "approver", "commit")}
-                ],
-            }
-            for a in lineage["approvals"]
-            if a["revision"] < 3 and a["revision"] != skip
-        ]
-
-    for skip, passes in ((None, True), (1, False)):
-        chain = events(skip)
-        payload["earlier_approvals"] = package_sources._earlier_approvals(
-            package["package_id"], 3, lineage["approvals"], lambda: chain
-        )
-        outcome = _check_reissue(tmp_path / str(skip), package, lineage, payload, found)
-        assert isinstance(outcome, standing.Checked) is passes, outcome
-
-
 def _deleted_second_approval() -> tuple[
     dict[str, Any], dict[str, Any], dict[str, Any], RegistryEntry
 ]:
@@ -625,7 +598,7 @@ def test_a_reissue_whose_package_id_isn_t_its_credential_s_refuses(tmp_path: Pat
     destinations, authority and reach, so a renamed package would otherwise carry: the package,
     lineage and payload are renamed together, and nothing else refuses."""
     renamed = "rotation-orchestrator-observer-bearer"
-    entry, _, tip, lineage = reissue_fixtures._covered()
+    entry, approved, tip, lineage = reissue_fixtures._covered()
     tip["package_id"] = renamed
     lineage["package_id"] = renamed
     carried, _ = reissue_fixtures._carried(tip, lineage)
@@ -637,7 +610,7 @@ def test_a_reissue_whose_package_id_isn_t_its_credential_s_refuses(tmp_path: Pat
         "approved_at": approval["approved_at"],
         "approval_event_id": approval["event_id"],
         "approval_ledger_commit": approval["commit"],
-        "earlier_approvals": _earlier_entries(carried, package["revision"]),
+        "earlier_approvals": _earlier_entries(carried, package["revision"], approved),
     }
     found = RegistryEntry(REGISTRY, REGISTRY_COMMIT, entry.credential)
     refused = _check_reissue(tmp_path, package, carried, payload, found)

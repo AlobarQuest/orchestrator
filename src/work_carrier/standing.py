@@ -25,8 +25,11 @@ builds on two earlier approvals too, revision 1's and revision N-1's, so the emi
 to a verified event in the same chain read and states it in `earlier_approvals`; the carrier
 refuses a reissue unless both are verified and are the lineage's approvals field for field. N-1's
 is required by revision, never taken as the last one listed, so a deleted approval of N-1 refuses
-rather than leaving revision 1's in its place. So the carrier relies on verified events, never
-on the lineage's own word, and there is no second chain reader to diverge.
+rather than leaving revision 1's in its place. N-1's entry also carries its package content, read
+by the emitter at the verified approval's commit; the carrier refuses unless it hashes to that
+approval's `approved_hash`, then runs the proposer's `proposer_revised` and `no_new_copy` on it
+(fix round 2 on #839), so nothing it compares with is the lineage's or the command's word. So the
+carrier relies on verified events, and there is no second chain reader to diverge.
 
 **NOTHING HERE WRITES.** `check` returns the observation body or the refusal; `cli.py` posts the
 observation, and only on a `--register` pass. Any read that fails and any exception is a refusal,
@@ -41,7 +44,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from rotation_proposer.standing_approval import carry, carry_reissue
+from rotation_proposer.standing_approval import (
+    Condition,
+    carry,
+    carry_reissue,
+    no_new_copy,
+    proposer_revised,
+)
 from rotation_worker.canonical import CanonicalError, package_hash
 from rotation_worker.contract import ContractError
 from rotation_worker.destinations import DestinationError
@@ -175,9 +184,10 @@ def _check(
             + "; ".join(f"{condition.name} ({condition.reason})" for condition in refused)
         )
     # After the carry form, so a reissue of the wrong shape is reported by its own condition.
-    earlier = (
-        _earlier_backed(payload, lineage, verified["revision"]) if form == REISSUE_FORM else []
-    )
+    earlier: list[dict[str, Any]] = []
+    if form == REISSUE_FORM:
+        earlier, last_earlier = _earlier_backed(payload, lineage, verified["revision"])
+        _pinned_to_last_earlier(entry, package, last_earlier)
     return Checked(_observation(payload, approval, entry, credential_id, form, earlier))
 
 
@@ -221,12 +231,13 @@ def _verified_approval(
 
 def _earlier_backed(
     payload: Mapping[str, Any], lineage: Mapping[str, Any], revision: object
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], Mapping[str, Any]]:
     """A reissue builds on two earlier approvals, revision 1's and revision N-1's, the last before
     the tip (`proposer_revised` compares with it), so each must be the one the emitter matched to a
     verified chain event, as the tip's is: the payload's `earlier_approvals` entry for its role
     says verified and names the lineage's approval field for field (ADR-0055 amendment 39).
-    Returns each role's event id and commit, for the observation's facts."""
+    Returns each role's event id and commit, for the observation's facts, and the verified
+    `last_earlier` entry, which `_pinned_to_last_earlier` reads."""
     stated = payload.get("earlier_approvals")
     if not isinstance(stated, list):
         raise StandingRefusal("the payload states no earlier approvals the emitter verified")
@@ -254,6 +265,7 @@ def _earlier_backed(
             f"the approval of revision {previous}, before the tip, isn't in the lineage"
         )
     backed: list[dict[str, Any]] = []
+    verified: dict[str, Mapping[str, Any]] = {}
     for role, approval in roles.items():
         entries = [e for e in stated if isinstance(e, Mapping) and e.get("role") == role]
         if len(entries) != 1 or len(approval) != 1:
@@ -275,7 +287,40 @@ def _earlier_backed(
         backed.append(
             {"role": role, "event_id": entry.get("event_id"), "commit": entry.get("commit")}
         )
-    return backed
+        verified[role] = entry
+    return backed, verified["last_earlier"]
+
+
+def _pinned_to_last_earlier(
+    entry: RegistryEntry, package: Mapping[str, Any], last_earlier: Mapping[str, Any]
+) -> None:
+    """The tip is the verified revision N-1 apart from what a proposer revision changes (fix
+    round 2 on #839). Nothing the command read from the lineage is trusted here: the content is
+    the emitter's read at the verified approval's commit, and it binds only by hashing to that
+    approval's `approved_hash`, matched to a verified chain event; the commit is where to look.
+    Then the command's own `proposer_revised` and `no_new_copy` run on it, against the verified
+    entry, never the lineage's last approval."""
+    content = last_earlier.get("content")
+    if not isinstance(content, Mapping):
+        raise StandingRefusal(
+            "the content of the revision before the tip wasn't read at its approval's commit "
+            f"({last_earlier.get('content_reason')})"
+        )
+    content = dict(content)
+    if package_hash(content) != last_earlier.get("approved_hash"):
+        raise StandingRefusal(
+            "the content stated for the revision before the tip doesn't hash to its verified "
+            "approval"
+        )
+    # In turn: `no_new_copy` reads the content's destinations as the row's, so content of
+    # another package raises there; `proposer_revised` names that difference first.
+    _refuse_unless(proposer_revised(package, content, last_earlier))
+    _refuse_unless(no_new_copy(entry, package, content))
+
+
+def _refuse_unless(condition: Condition) -> None:
+    if not condition.passed:
+        raise StandingRefusal(f"the carry form refused: {condition.name} ({condition.reason})")
 
 
 def _is_later(number: object, revision: object) -> bool:

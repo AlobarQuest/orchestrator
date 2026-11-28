@@ -381,7 +381,9 @@ Subsystem rules continue in nested files that load only when a session reads fil
   never a hand-rotated identity (amendment 39, D-88 A). The carrier runs
   `rotation_proposer.standing_approval`'s carry form (`carry` at revision 1, `carry_reissue` above
   it; at a reissue it also requires the emitter's `earlier_approvals`, revision 1's and revision
-  N-1's, both matched to verified chain events), then records `work_carrier` /
+  N-1's, both matched to verified chain events, and runs `proposer_revised` and `no_new_copy`
+  against N-1's content as the emitter read it at that approval's commit, bound by hashing to its
+  verified `approved_hash`; nothing it trusts comes from the command's run), then records `work_carrier` /
   `standing_approval_check` under its own identity
   (`WORK_CARRIER_OBSERVATION_KEY_ID`, never `orchestrator-system`) before the intake; the
   decomposition gate admits the policy approver only beside that record, `recorded_by`
