@@ -205,12 +205,13 @@ def test_the_carry_form_refuses_a_deleted_approval_of_the_previous_revision() ->
     )
 
 
+@pytest.mark.parametrize("value", [True, 1.0], ids=["bool", "float"])
 @pytest.mark.parametrize("where", ["revisions", "approval"])
-def test_a_bool_revision_refuses(where: str) -> None:
-    """`True` equals 1 in Python, so a lineage that spells revision 1 as `true` must refuse by
-    type, as the carrier and the emitter do when they pick an earlier role."""
+def test_a_revision_that_isn_t_an_int_refuses(where: str, value: object) -> None:
+    """`True` and `1.0` both equal 1 in Python, so a lineage that spells revision 1 either way
+    must refuse by type."""
     entry, approved, tip, lineage = _covered()
-    lineage[where if where == "revisions" else "approvals"][0]["revision"] = True
+    lineage[where if where == "revisions" else "approvals"][0]["revision"] = value
     conditions = reissue(entry, tip, lineage, approved=approved)
     assert REISSUE_LINEAGE in _refused(conditions)
     expected = (

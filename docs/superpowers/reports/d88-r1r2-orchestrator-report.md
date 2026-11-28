@@ -252,6 +252,109 @@ Two more paragraphs record HQ's (B) and its two residuals in plain words:
 6. **Teardown.** The worktree and the test database, `orchestrator_test_hq_w_346`, are left for
    HQ to remove after the merge.
 
+## Fix round 1
+
+Worker W-348, handoff `d88-r1r2-orchestrator-fix-1`, on #839's head `3f189381`. This round
+answers the Opus whole-branch review of 2026-11-28. In that finding, a forged revision 2 approval,
+deleted after the policy approved revision 3, left revision 1's real approval as the last earlier
+one, and the carrier returned `Checked`. Before fixing it, I reproduced it from `_third_revision()`
+with revision 2's approval dropped and `earlier_approvals` restated: on the unfixed code, the
+carrier returned `Checked`.
+
+### Changes
+
+Line numbers are at the round's final commit.
+
+- **The last earlier approval is revision N-1's, in all four places.**
+  - Command and carry form: `_approval_problems` refuses with "revision N-1, the one before the
+    tip, isn't approved" when N > 2 and N-1 has no approval
+    (`src/rotation_proposer/standing_approval.py:454`). Both `reissue_lineage` and
+    `policy_approved_reissue` run it. At N = 2, N-1 is revision 1, which the existing
+    revision 1 check covers.
+  - Carrier: `_earlier_backed` picks the `last_earlier` role by exact revision N-1, never the last
+    approval listed (`src/work_carrier/standing.py:249`). A missing N-1 approval is a named refusal
+    (`:252`). That guard is defense in depth, because the carry form refuses the lineage first.
+  - Emitter: the `last_earlier` role is revision N-1's approval (`src/orchestrator/package_sources.py:483`).
+  - Each role is picked by exact revision, so the old "before the tip" bound no longer decided
+    anything: its two mutants survived the first pass. I removed the bound in the carrier (with its
+    helper `_is_earlier`) and in the emitter, and kept only the integer filter (carrier `:240`,
+    emitter `:477`).
+- **The package id must be its credential's.** The carrier refuses a package whose
+  `profile_fields.credential_id` isn't the one `rotation-<credential_id>` names
+  (`src/work_carrier/standing.py:160`). The check runs at both forms. At revision 1,
+  `proposer_generated` already refuses a renamed package, so the test is at the reissue form,
+  where nothing else would refuse it: there, a renamed package returned `Checked` on the unfixed
+  code.
+- **Revisions are refused by exact type.** `_listed_revisions` (`standing_approval.py:402`) and
+  `_earlier_problems` (`:412`) require `type(n) is int`. That refuses a bool, as the handoff
+  asked, and a float such as `1.0`, which also equals 1 (a code-review nit). The carrier and the
+  emitter don't let a bool fill an earlier role.
+- **Amendment 39's correction paragraphs** (`docs/decisions/0055-…md`, from line 7642).
+  - The (B) paragraph no longer says it "closes one more path". A new paragraph (line 7656)
+    describes the delete step, then states the rule as built: the approval the command compared
+    with is revision N-1's, and at the carry a verified chain event must back it. A writer without
+    the append password can't forge that approval, and can't remove it without the reissue
+    refusing.
+  - Residual (b) (line 7675) no longer calls this "D-34's position". D-34's carrier pins the whole
+    content, because `proposer_generated` re-renders it from the registry row. The reissue carrier
+    pins only the plan, destinations, authority, reach and package id. So a tip that no command run
+    saw, and that differs from revision N-1 in any other field, is carried.
+- **Docs that stated the old rule:** `docs/operations/rotation-proposer.md` (the
+  `reissue_lineage` row, the carrier paragraph and the earlier-approvals paragraph), root
+  `CLAUDE.md`, and `src/rotation_proposer/CLAUDE.md`.
+
+### Tests
+
+New or changed tests, each red on the unfixed code:
+
+| Test | What it pins |
+| --- | --- |
+| `test_a_tip_whose_previous_revision_is_unapproved_refuses` (`tests/rotation_proposer/test_reissue_approval.py:180`) | At the command, an unapproved N-1 refuses `reissue_lineage` alone. It replaces `test_a_revision_never_approved_between_doesn_t_refuse`, which pinned the old rule. |
+| `test_the_carry_form_refuses_a_deleted_approval_of_the_previous_revision` (`:194`) | `policy_approved_reissue` refuses the lineage after the delete step. |
+| `test_a_revision_that_isn_t_an_int_refuses` (`:210`) | A bool or float revision, in the revisions list or in an approval, refuses `reissue_lineage`. |
+| `test_a_deleted_approval_of_the_revision_before_the_tip_refuses` (`tests/work_carrier/test_standing.py`) | The reviewer's case through `standing.check`, with an exact refusal string. |
+| `test_the_carrier_s_earlier_check_requires_the_revision_before_the_tip` | `_earlier_backed` called directly, because the carry form refuses first through `check`. |
+| `test_a_bool_revision_doesn_t_fill_an_earlier_role` (carrier) | A `revision: true` approval doesn't fill revision 1's role. |
+| `test_a_reissue_whose_package_id_isn_t_its_credential_s_refuses` | A reissue whose package, lineage and payload are all renamed refuses. |
+| `test_the_last_earlier_role_is_the_approval_of_the_revision_before_the_tip` (`tests/cli/test_earlier_approvals.py`) | At the emitter, with N-1's approval missing, `last_earlier` is unverified, even though revision 1's event exists. |
+| `test_a_bool_revision_doesn_t_fill_an_earlier_role` (emitter) | The same at the emitter. |
+
+### Mutation result
+
+W-346's script, with ROOT moved to this worktree (`/tmp/w348/mutate.py`), ran the round's
+changes:
+
+- One stale site was repaired (the lineage package-id check).
+- The two equivalent "before the tip" mutants were replaced with mutants of the integer filters.
+- Nine new mutants were added: N-1 in the proposer, carrier selection and refusal, and emitter
+  selection; package id; the proposer's two type checks; and the two role filters.
+
+The emitter N-1 mutant restores the old rule: the last approval before the tip.
+
+**71 mutants, 71 killed, 0 survivors**, run once more after the code-review nits. Each mutant is
+a no-op of its check, with `__pycache__` cleared around it. The tree was clean after each pass.
+
+### Real data
+
+After the change, I ran `reissue` (`/tmp/w348/smoke.py`) against the seven covered packages. It
+read intent-packages `origin/main` `133943af` and change-manager `origin/main` `703d1a7e` through
+git only, and the orchestrator registry at this repository's `origin/main`. All seven refuse
+nothing: operator (revision 2), observer (3), drift-reporter (3), full (3), read (4), propose (2)
+and observe (2). Each lineage has its last approval on N-1, so the N-1 rule refuses none of them,
+and I asked no question.
+
+### Checks
+
+- `make check` at the final head: see the fix-round report for the count, which comes from a
+  clean tree after the last commit.
+- `code-standards risk`: `normal`.
+- `/code-review` (high) on `3f189381..d41a71b5`: five nits.
+  - Fixed: the comment on the id check, the emitter list's name, float revisions, and the
+    guard's comment.
+  - Kept: the N-1 narrowing is the handoff's rule. Sharing one N-1 helper across emitter, carrier
+    and command would break the carrier's import boundary, which lets it import only
+    `standing_approval`.
+
 ## Standards followed
 
 - **Code Brain rule 3 (structured JSON logs to stdout).** The one line I added is the command's
@@ -276,3 +379,13 @@ Two more paragraphs record HQ's (B) and its two residuals in plain words:
 - **Infra Brain 1032 (`cred.exposure-rotate`).** A scheduled reissue isn't an exposure. Nothing
   here opens or closes one, and no code reads or writes exposure state.
 - **Infra Brain 212 (HTTPS for public FQDNs).** No endpoint was added, so it doesn't apply.
+
+Fix round 1 keeps each standard:
+
+- **Rule 4.** Each new check refuses:
+  - An unapproved N-1, a mismatched package id, or a revision that isn't an int.
+  - The emitter states an unbacked N-1 as `verified: false`, never as a pass.
+- **Rule 5.** New refusal strings name revision numbers and the `rotation-<credential_id>` shape,
+  never a value.
+- **Rules 591 to 593.** No fixture or commit holds anything token-shaped.
+- **Rule 3, 1032 and 212.** The round adds no log line, no exposure state and no endpoint.

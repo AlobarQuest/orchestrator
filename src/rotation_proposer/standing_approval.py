@@ -398,8 +398,8 @@ def _listed_revisions(
     revisions = lineage.get("revisions")
     revisions = revisions if isinstance(revisions, list) else []
     listed = [item.get("revision") if isinstance(item, Mapping) else None for item in revisions]
-    # `True == 1`, so a bool revision is refused by type before the comparison.
-    if any(isinstance(n, bool) for n in listed) or listed != list(range(1, number + 1)):
+    # `True == 1` and `1.0 == 1`, so a revision is refused by exact type before the comparison.
+    if any(type(n) is not int for n in listed) or listed != list(range(1, number + 1)):
         problems.append(f"the lineage doesn't list revisions 1 to {number}")
         return problems, number, None
     return problems, number, {item["revision"]: item.get("hash") for item in revisions}
@@ -409,7 +409,7 @@ def _earlier_problems(approval: Mapping[str, Any], hashes: Mapping[int, object])
     """An approval before the tip stands when it is on a listed revision's hash, by a named
     person or the policy."""
     revision = approval.get("revision")
-    if not isinstance(revision, int) or isinstance(revision, bool) or revision not in hashes:
+    if type(revision) is not int or revision not in hashes:
         return ["an approval names a revision the lineage doesn't list"]
     problems = []
     if approval.get("approved_hash") != hashes[revision]:

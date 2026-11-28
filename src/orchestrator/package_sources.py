@@ -469,18 +469,18 @@ def _earlier_approvals(
     is refused by its reader (the work carrier) when either entry is unbacked, and no other
     intake reads them."""
     listed = approvals if isinstance(approvals, list) else []
-    earlier = [
+    numbered = [
         item
         for item in listed
         if isinstance(item, dict)
         and isinstance(item.get("revision"), int)
         and not isinstance(item.get("revision"), bool)
     ]
-    first = [item for item in earlier if item["revision"] == 1]
+    first = [item for item in numbered if item["revision"] == 1]
     # Revision N-1's, never merely the last listed: with N-1's approval deleted, revision 1's
     # would otherwise stand in for it (fix round 1 on #839).
     previous = revision - 1 if isinstance(revision, int) else None
-    latest = [item for item in earlier if item["revision"] == previous]
+    latest = [item for item in numbered if item["revision"] == previous]
     return [
         _earlier_entry(role, package_id, candidates, chain)
         for role, candidates in zip(_EARLIER_ROLES, (first, latest), strict=True)

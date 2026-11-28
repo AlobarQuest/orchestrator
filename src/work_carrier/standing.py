@@ -154,7 +154,8 @@ def _check(
     credential_id = fields.get("credential_id") if isinstance(fields, Mapping) else None
     if not isinstance(credential_id, str) or not credential_id:
         raise StandingRefusal("the package names no credential_id")
-    # The reissue carry form pins only the plan, destinations, authority and reach, so the id the
+    # At both forms. Revision 1's `proposer_generated` would refuse a renamed package anyway, but
+    # the reissue carry form pins only the plan, destinations, authority and reach, so the id the
     # package goes by must be its credential's.
     if package.get("package_id") != f"rotation-{credential_id}":
         raise StandingRefusal("the package's id isn't rotation-<its credential_id>")
@@ -247,6 +248,7 @@ def _earlier_backed(
         "revision_1": [item for item in earlier if item["revision"] == 1],
         "last_earlier": [item for item in earlier if item["revision"] == previous],
     }
+    # Defense in depth: `policy_approved_reissue` refuses this lineage first; here it is named.
     if not roles["last_earlier"]:
         raise StandingRefusal(
             f"the approval of revision {previous}, before the tip, isn't in the lineage"
