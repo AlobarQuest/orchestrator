@@ -103,10 +103,18 @@ class UpdateMetadata:
     dependency: str
     ecosystem: str | None
     update_type: str | None
-    # How many distinct dependencies the block names. More than one is a grouped update, and then
-    # `dependency` and `update_type` are the FIRST entry's only. No record carries this count, so
-    # adding it moves no stored fact; `bump_proposer` reads it to leave a group alone.
+    # How many distinct dependencies the block names, and the `dependency-group` it names, if any.
+    # A group's `dependency` and `update_type` are the FIRST entry's only. No record carries
+    # either field, so adding them moves no stored fact; `bump_proposer` reads them to leave a
+    # group alone.
     dependency_count: int = 1
+    group: str | None = None
+
+    @property
+    def grouped(self) -> bool:
+        """A grouped update: several dependencies, or one in a named group, whose title then
+        states no single delta (`bump tsx from A to B in the minor-and-patch group`)."""
+        return self.dependency_count > 1 or self.group is not None
 
 
 @dataclass(frozen=True)

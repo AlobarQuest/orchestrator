@@ -308,15 +308,16 @@ def _before_the_title(
         )
         return _gated(route, pending, rule, update.ecosystem, None, now)
 
-    if update is not None and update.dependency_count > 1:
-        # A GROUPED UPDATE (infraops-mcp-server#172). The trailer lists every dependency, so its
+    if update is not None and update.grouped:
+        # A GROUPED UPDATE (infraops-mcp-server#172, and #70's one-entry group). The trailer's
         # first `update-type` is one entry's, not the pull request's, and the title states no
-        # single delta. A standing package carries one dependency, so this lane has nothing to
-        # propose, and nothing it could do clears the skip: an exception, not a finding.
+        # single delta, so the agreement check below would call it ambiguous on every pass. This
+        # lane proposes from a title's delta, so it has nothing to propose, and nothing it could
+        # do clears the skip: an exception, not a finding.
         return Route(
             "skip",
-            f"grouped: the update moves {update.dependency_count} dependencies together, and a "
-            "standing package carries one",
+            f"grouped: {update.dependency_count} dependency update(s) in the "
+            f"{update.group or 'unnamed'} group, and the title states no single delta",
         )
     return None
 

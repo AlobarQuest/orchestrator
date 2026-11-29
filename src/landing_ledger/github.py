@@ -48,6 +48,7 @@ UPSTREAM_AUTHOR = "dependabot[bot]"
 # text `dependabot/fetch-metadata` parses, so reading it here reads what the gate read.
 DEPENDENCY_NAME = re.compile(r"^\s*-?\s*dependency-name:\s*(\S+)\s*$", re.MULTILINE)
 UPDATE_TYPE = re.compile(r"^\s*update-type:\s*(\S+)\s*$", re.MULTILINE)
+DEPENDENCY_GROUP = re.compile(r"^\s*dependency-group:\s*(\S+)\s*$", re.MULTILINE)
 
 # The trailers factory-runner writes into its COMMIT MESSAGE (`factory_runner/cli.py`). The pull
 # request's BODY carries the same two values plus the authority fingerprint -- and a body is
@@ -190,13 +191,14 @@ def update_metadata(message: str, head_ref: str | None) -> UpdateMetadata | None
     a transcription.
 
     A GROUPED UPDATE KEEPS THE FIRST ENTRY'S VALUES, because landing records already store them
-    and a record's facts are frozen. `dependency_count` says how many distinct dependencies the
-    block names, so a reader can tell a group from one dependency without parsing the title.
+    and a record's facts are frozen. `dependency_count` and `group` (the first `dependency-group`)
+    let a reader tell a group from one dependency without parsing the title.
     """
     names = DEPENDENCY_NAME.findall(message)
     if not names:
         return None
     kind = UPDATE_TYPE.search(message)
+    group = DEPENDENCY_GROUP.search(message)
     segments = (head_ref or "").split("/")
     ecosystem = segments[1] if len(segments) > 2 and segments[0] == "dependabot" else None
     return UpdateMetadata(
@@ -204,6 +206,7 @@ def update_metadata(message: str, head_ref: str | None) -> UpdateMetadata | None
         ecosystem=ecosystem,
         update_type=kind.group(1) if kind is not None else None,
         dependency_count=len(set(names)),
+        group=group.group(1) if group is not None else None,
     )
 
 

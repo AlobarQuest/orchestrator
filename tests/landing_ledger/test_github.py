@@ -232,6 +232,8 @@ def test_a_grouped_update_counts_its_dependencies_and_keeps_the_first_entrys_val
 
     assert metadata is not None
     assert metadata.dependency_count == 9
+    assert metadata.group == "minor-and-patch"
+    assert metadata.grouped
     assert (metadata.dependency, metadata.ecosystem, metadata.update_type) == (
         '"@anthropic-ai/sdk"',
         "npm_and_yarn",
@@ -251,6 +253,31 @@ def test_a_single_dependency_counts_one() -> None:
 
     assert metadata is not None
     assert metadata.dependency_count == 1
+    assert metadata.group is None
+    assert not metadata.grouped
+
+
+# infraops-mcp-server#70 (merged 2026-08-09): a group with ONE entry. Its title carries the group
+# suffix, so it states no single delta, and only the `dependency-group` field says it is a group.
+ONE_ENTRY_GROUP_TITLE = (
+    "build(deps-dev): bump tsx from 4.23.5 to 4.23.9 in the minor-and-patch group"
+)
+ONE_ENTRY_GROUP_MESSAGE = (
+    f"{ONE_ENTRY_GROUP_TITLE}\n\n---\nupdated-dependencies:\n"
+    "- dependency-name: tsx\n  dependency-version: 4.23.9\n"
+    "  dependency-type: direct:development\n  update-type: version-update:semver-patch\n"
+    "  dependency-group: minor-and-patch\n...\n"
+)
+
+
+def test_a_one_entry_group_is_grouped_by_its_group_field() -> None:
+    """Kills: reading a group only from the count. One entry counts 1, so the group field is
+    the only signal, and without it the title's missing delta reads as a disagreement."""
+    metadata = update_metadata(ONE_ENTRY_GROUP_MESSAGE, "dependabot/npm_and_yarn/tsx-4.23.9")
+
+    assert metadata is not None
+    assert (metadata.dependency_count, metadata.group) == (1, "minor-and-patch")
+    assert metadata.grouped
 
 
 def test_one_dependency_named_for_two_directories_counts_one() -> None:

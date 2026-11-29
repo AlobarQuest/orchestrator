@@ -36,7 +36,13 @@ from landing_ledger.github import update_metadata
 from landing_ledger.model import Check, PendingUpdate, UpdateMetadata
 from sds_members.client import Hold
 from tests.bump_proposer.test_landing_policy import LIVE
-from tests.landing_ledger.test_github import GROUPED_MESSAGE, GROUPED_REF, GROUPED_TITLE
+from tests.landing_ledger.test_github import (
+    GROUPED_MESSAGE,
+    GROUPED_REF,
+    GROUPED_TITLE,
+    ONE_ENTRY_GROUP_MESSAGE,
+    ONE_ENTRY_GROUP_TITLE,
+)
 
 # The declaration `GET /api/landing-policy` served on 2026-08-31, parsed. ONE rule for every
 # repository: `docker` excluded, nothing asked about the version delta, and the required checks
@@ -503,8 +509,30 @@ def test_a_grouped_update_is_skipped_rather_than_ambiguous(checks: tuple[Check, 
     route = _consider(pending, RULE, PACKAGES, NOW, holds=())
 
     assert route.action == "skip" and route.detail.startswith("grouped"), route.detail
-    assert "9 dependencies" in route.detail, route.detail
+    assert "9 dependency update(s) in the minor-and-patch group" in route.detail, route.detail
     assert not route.key, route.key
+
+
+def test_a_one_entry_group_is_skipped_rather_than_ambiguous() -> None:
+    """infraops-mcp-server#70's shape: the trailer says semver-patch, the title's group suffix
+    leaves it no delta, and only the group field tells this from a real disagreement."""
+    pending = replace(
+        _pending(
+            "AlobarQuest/infraops-mcp-server",
+            70,
+            ONE_ENTRY_GROUP_TITLE,
+            dependency=None,
+            ecosystem=None,
+            update_type=None,
+            checks=FAILED,
+            concluded_at=SETTLED,
+        ),
+        update=update_metadata(ONE_ENTRY_GROUP_MESSAGE, "dependabot/npm_and_yarn/tsx-4.23.9"),
+    )
+
+    route = _consider(pending, RULE, PACKAGES, NOW, holds=())
+
+    assert route.action == "skip" and route.detail.startswith("grouped"), route.detail
 
 
 CANCELLED = (Check(name="Quality", conclusion="cancelled", run=1),)
