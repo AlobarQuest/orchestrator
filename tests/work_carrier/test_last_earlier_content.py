@@ -512,7 +512,12 @@ def _event(revision: object, *, ref: str = PACKAGE_ID, approver: str = "devon") 
         "timestamp": "2026-11-20T16:00:00+00:00",
         "source": {"ref": ref},
         "evidence": [
-            {"approved_hash": "e" * 64, "revision": revision, "approver": approver, "commit": "e" * 40}
+            {
+                "approved_hash": "e" * 64,
+                "revision": revision,
+                "approver": approver,
+                "commit": "e" * 40,
+            }
         ],
     }
 
