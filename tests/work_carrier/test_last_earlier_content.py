@@ -87,11 +87,14 @@ def _through_the_emitter(
     last_earlier_commit: str | None = None,
     last_earlier_at_root: bool = False,
     forged_n_1: bool = False,
+    unlisted_events: tuple[dict[str, Any], ...] = (),
 ) -> tuple[dict[str, Any], Path, RegistryEntry, list[str]]:
     """An origin holding each earlier revision's commit, then the tip and the restored lineage at
     `main`; a `--depth 1` clone of it; and the emitter's payload for the tip after a JSON round
     trip, as the carrier parses it. With `forge`, the tip is the swap's: equal, apart from what a
-    proposer revision changes, to content X committed on `main` that no approval holds."""
+    proposer revision changes, to content X committed on `main` that no approval holds.
+    `unlisted_events` are verified chain events the lineage doesn't list, such as an approval a
+    writer deleted from it."""
     row = reissue_fixtures._real_row(OPERATOR)
     earlier = [reissue_fixtures._approved(row)]
     if tip_revision == 3:
@@ -168,6 +171,7 @@ def _through_the_emitter(
         }
         for a in approvals
     ]
+    chain.extend(unlisted_events)
 
     def verify(
         path: Path,
@@ -213,6 +217,12 @@ def test_an_honest_reissue_passes_with_n_1_fetched_into_the_shallow_clone(
     entry = _last_earlier(payload)
     assert entry["revision"] == tip_revision - 1
     assert package_hash(entry["content"]) == entry["approved_hash"]
+    # The anchor is the approval before the tip: the tip's own event is never counted.
+    assert payload["newest_other_approval"] == {
+        "revision": tip_revision - 1,
+        "event_id": f"evt-{tip_revision - 1}",
+        "reason": None,
+    }
     checked = standing.check(payload, directory, lambda credential_id: found)
     assert isinstance(checked, standing.Checked), checked
     # The observation names the events relied on, never the content read.
@@ -392,6 +402,7 @@ def _over(
         "approval_event_id": approval["event_id"],
         "approval_ledger_commit": approval["commit"],
         "earlier_approvals": carrier._earlier_entries(carried, package["revision"], approved),
+        "newest_other_approval": carrier._newest_other(carried, approval["event_id"]),
     }
     return package, carried, payload, RegistryEntry(carrier.REGISTRY, carrier.REGISTRY_COMMIT, row)
 
@@ -489,3 +500,131 @@ def test_the_round_trip_keeps_the_emitter_s_hash() -> None:
         package_hash(json.loads(json.dumps({**content, "ratio": 0.5})))
     with pytest.raises(package_sources.PackageSourceError):
         package_sources.canonical_package_hash({**content, "ratio": 0.5})
+
+
+# ---- the anchor: no other verified approval at or above the tip (ADR-0055 amendment 39) ------
+
+
+def _event(revision: object, *, ref: str = PACKAGE_ID, approver: str = "devon") -> dict[str, Any]:
+    """A verified `package.approved` event the lineage doesn't list."""
+    return {
+        "event_id": f"evt-unlisted-{ref}-{revision}-{approver}",
+        "timestamp": "2026-11-20T16:00:00+00:00",
+        "source": {"ref": ref},
+        "evidence": [
+            {"approved_hash": "e" * 64, "revision": revision, "approver": approver, "commit": "e" * 40}
+        ],
+    }
+
+
+def test_a_tip_below_a_deleted_later_approval_refuses_at_the_anchor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F1, the lowered N: Devon approved revision 4, a writer deleted that approval from the
+    lineage and built revision 3 on Devon's revision 2. The tip, revision 1 and revision 2 each
+    match a real verified event, so only the chain's revision 4 refuses it."""
+    payload, directory, found, _ = _through_the_emitter(
+        tmp_path, monkeypatch, tip_revision=3, unlisted_events=(_event(4),)
+    )
+    assert all(entry["verified"] is True for entry in payload["earlier_approvals"])
+    assert payload["newest_other_approval"]["revision"] == 4
+    assert standing.check(payload, directory, lambda c: found) == (
+        "the chain holds an approval of revision 4 of the package, not below the tip's revision 3"
+    )
+
+
+@pytest.mark.parametrize("approver", ["devon", POLICY])
+def test_another_approval_of_the_tip_s_own_revision_refuses_at_the_anchor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, approver: str
+) -> None:
+    """The same-revision swap: Devon approved revisions 1 to 3, a writer dropped revision 3's
+    approval and built a new revision 3 on revision 2, which the policy approved. The policy's
+    own event equals the tip, so the anchor is at or above, never only above. With `POLICY`,
+    the same refusal holds when one revision's approval was emitted twice (the crash window
+    between intent-packages' emit and its lineage write): it goes to a person."""
+    payload, directory, found, _ = _through_the_emitter(
+        tmp_path, monkeypatch, tip_revision=3, unlisted_events=(_event(3, approver=approver),)
+    )
+    assert standing.check(payload, directory, lambda c: found) == (
+        "the chain holds an approval of revision 3 of the package, not below the tip's revision 3"
+    )
+
+
+def test_another_package_s_later_approval_doesn_t_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload, directory, found, _ = _through_the_emitter(
+        tmp_path,
+        monkeypatch,
+        tip_revision=3,
+        unlisted_events=(_event(9, ref="rotation-orchestrator-observer-bearer"),),
+    )
+    assert payload["newest_other_approval"]["revision"] == 2
+    assert isinstance(standing.check(payload, directory, lambda c: found), standing.Checked)
+
+
+@pytest.mark.parametrize("revision", [True, "4", None, 4.0], ids=repr)
+def test_an_event_of_the_package_with_no_orderable_revision_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, revision: object
+) -> None:
+    """Never skipped: an event the emitter can't order could be a later approval."""
+    payload, directory, found, _ = _through_the_emitter(
+        tmp_path, monkeypatch, tip_revision=2, unlisted_events=(_event(revision),)
+    )
+    assert payload["newest_other_approval"]["revision"] is None
+    assert standing.check(payload, directory, lambda c: found) == (
+        "the chain's newest other approval of the package has no revision to order "
+        "(an approval event for the package names no orderable revision)"
+    )
+
+
+def test_a_chain_that_can_t_be_read_states_why_and_refuses_nothing() -> None:
+    def unread() -> list[dict[str, Any]]:
+        raise package_sources.PackageSourceError("approval verification failed: no answer")
+
+    assert package_sources._newest_other_approval(PACKAGE_ID, TIP_EVENT, unread) == {
+        "revision": None,
+        "event_id": None,
+        "reason": "approval verification failed: no answer",
+    }
+
+
+ANCHOR_UNSTATED = "the payload states no newest other approval the emitter read"
+
+
+@pytest.mark.parametrize(
+    ("change", "refusal"),
+    [
+        (lambda p: p.pop("newest_other_approval"), ANCHOR_UNSTATED),
+        (lambda p: p.update(newest_other_approval=None), ANCHOR_UNSTATED),
+        (lambda p: p.update(newest_other_approval=[1, "evt-1"]), ANCHOR_UNSTATED),
+        (
+            lambda p: p["newest_other_approval"].update(revision="1"),
+            "the chain's newest other approval of the package has no revision to order "
+            "(the emitter stated no reason)",
+        ),
+        (
+            lambda p: p["newest_other_approval"].update(revision=True),
+            "the chain's newest other approval of the package has no revision to order "
+            "(the emitter stated no reason)",
+        ),
+        (
+            lambda p: p["newest_other_approval"].update(
+                revision=None, reason="no other approval event names the package"
+            ),
+            "the chain's newest other approval of the package has no revision to order "
+            "(no other approval event names the package)",
+        ),
+        (
+            lambda p: p["newest_other_approval"].update(event_id=p["approval_event_id"]),
+            "the newest other approval the emitter stated is the tip's own",
+        ),
+    ],
+    ids=["missing", "null", "list", "string", "bool", "none-with-reason", "the-tip-s-own"],
+)
+def test_an_anchor_the_carrier_can_t_order_refuses(
+    tmp_path: Path, change: Callable[[dict[str, Any]], None], refusal: str
+) -> None:
+    built = carrier._reissue()
+    change(built[2])
+    assert _carry(tmp_path, built) == refusal

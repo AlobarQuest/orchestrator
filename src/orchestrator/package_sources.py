@@ -509,6 +509,54 @@ def _earlier_approvals(
     return [first_entry, latest_entry]
 
 
+def _newest_other_approval(
+    package_id: str, tip_event_id: str, chain: Callable[[], list[dict[str, Any]]]
+) -> dict[str, object]:
+    """The highest revision any verified `package.approved` event for the package names, other
+    than the tip's own event, and that event's id (ADR-0055 amendment 39, the anchor). An event
+    is the package's by `source.ref`, as the approval matchers read it, and names the revisions
+    of its evidence items. The work carrier refuses a reissue unless this is below the tip's
+    revision, so a tip can't stand on content a later approval superseded. An event whose
+    revision can't be ordered is stated without one, so the carrier refuses rather than skips
+    it. The emitter refuses nothing here: a missing or unorderable answer carries its reason."""
+    try:
+        events = chain()
+    except PackageSourceError as error:
+        return {"revision": None, "event_id": None, "reason": str(error)}
+    newest: tuple[int, object] | None = None
+    for event in events:
+        source = event.get("source")
+        event_id = event.get("event_id")
+        if not isinstance(source, dict) or source.get("ref") != package_id:
+            continue
+        if event_id == tip_event_id:
+            continue
+        evidence = event.get("evidence")
+        revisions = [
+            item.get("revision")
+            for item in (evidence if isinstance(evidence, list) else [])
+            if isinstance(item, dict)
+        ]
+        # `type(...) is int`, never `isinstance`: `True` would order as revision 1.
+        numbers = [number for number in revisions if type(number) is int]
+        if not revisions or len(numbers) != len(revisions):
+            return {
+                "revision": None,
+                "event_id": event_id,
+                "reason": "an approval event for the package names no orderable revision",
+            }
+        highest = max(numbers)
+        if newest is None or highest > newest[0]:
+            newest = (highest, event_id)
+    if newest is None:
+        return {
+            "revision": None,
+            "event_id": None,
+            "reason": "no other approval event names the package",
+        }
+    return {"revision": newest[0], "event_id": newest[1], "reason": None}
+
+
 def _content_at(checkout: Path, commit: str) -> dict[str, Any]:
     """The package file in `checkout` (a package directory of an intent-packages clone) as it
     stood at `commit`, parsed as the tip is. The work carrier's clone is shallow, so a commit the
@@ -816,7 +864,8 @@ def _load_intake_payload(
         payload["originating_observation_id"] = originating_observation_id
     # Stated only for a rotation package's later revision a policy approved, the one shape whose
     # reader builds on an earlier approval (a reissue, ADR-0055 amendment 39); every other
-    # payload, a policy-approved bump's among them, is unchanged. The intake route ignores the key.
+    # payload, a policy-approved bump's among them, is unchanged. The intake route ignores both
+    # keys.
     if (
         package.get("profile") == _ROTATION_PROFILE
         and isinstance(revision, int)
@@ -829,5 +878,8 @@ def _load_intake_payload(
             lineage.get("approvals"),
             chain,
             checkout=resolved_path,
+        )
+        payload["newest_other_approval"] = _newest_other_approval(
+            str(package["package_id"]), verified_approval.approval_event_id, chain
         )
     return payload
