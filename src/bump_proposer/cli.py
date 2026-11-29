@@ -180,7 +180,7 @@ FAILURE_SETTLE_SECONDS: Final = 3600
 # What makes a pass a FINDING rather than a clean run.
 #
 # `unclassifiable` and `grouped` are deliberately ABSENT (both are `skipped`). A title with no
-# single delta (a multi-clause range) or an update moving several dependencies at once is a
+# single delta (a multi-clause range) or a grouped update (Dependabot's own group metadata) is a
 # refusal nothing can ever clear, which the estate rules an exception rather than a finding: the
 # control that reports it forever stops being read. So are `would-create`, `created`,
 # `would-alert` and `alerted` (bridge Part 3): a created package and an alert held open are this

@@ -2,12 +2,12 @@ Outcome: done
 
 # Bump-proposer grouped update: build report
 
-- **PR:** AlobarQuest/orchestrator#840, branch `hq/bump-proposer-grouped-update`. Code commit
-  `5c7f91f8`; this report is the commit after it. Not merged: HQ merges.
+- **PR:** AlobarQuest/orchestrator#840, branch `hq/bump-proposer-grouped-update`. Code commits
+  `5c7f91f8` and `7f78257b`; the report and a comment fix are the last commit. Not merged: HQ merges.
 - **Base:** `origin/main` at `8b35262f96c7440636c5e22453656443c3f5e521`.
-- **Stop points checked:** #172's metadata has the shape the handoff describes. No open PR touches
-  `src/bump_proposer/cli.py` or `src/landing_ledger/github.py`, checked with `gh pr list` over open
-  PRs' files. No change to what the landing gate, estate lander, or inert lander admits or lands.
+- **Stop points checked:** #172's metadata has the shape the handoff describes. No other open PR touches
+  `src/bump_proposer/cli.py`, `src/landing_ledger/github.py` or `model.py`, checked with
+  `gh pr list --limit 200` over open PRs' files. No change to what the landing gate, estate lander, or inert lander admits or lands.
   No new credential, grant, or scope.
 
 ## The cause, as confirmed
@@ -30,30 +30,35 @@ HQ's reading holds, step by step:
    `unclassifiable` skip.
 3. `ambiguous` is in `FINDING_STATUSES`, so the pass exits 3 and the launcher pings `/fail`.
 
-Dependabot does write a `dependency-group` field, but a one-entry group might not. The more
-reliable signal is more than one distinct `dependency-name`, and that's what the code reads.
-community-atlas#12 shows a single update carrying one entry and a plain `bump X from A to B`
-title, which routes normally.
+**The same cause reaches a one-entry group.** infraops-mcp-server#70 (merged 2026-08-09) has one
+entry (`tsx`, `semver-patch`, `dependency-group: minor-and-patch`) and the title "bump tsx from
+4.23.5 to 4.23.9 in the minor-and-patch group". `bump_of` returns `None` for that title, measured:
+its pattern is end-anchored and refuses the group suffix on purpose. So a count of distinct names
+alone would still have called #70 `ambiguous`. The code reads both of Dependabot's signals: more
+than one distinct `dependency-name`, or a `dependency-group` field. community-atlas#12, a single
+update with no group field and a plain `bump X from A to B` title, still routes as before.
 
 ## The change
 
-- `src/landing_ledger/model.py:109`: `UpdateMetadata.dependency_count: int = 1`, the number of
-  distinct dependencies the block names.
-- `src/landing_ledger/github.py:196-206`: `update_metadata` collects every `dependency-name` with
-  `findall`. `dependency`, `ecosystem`, and `update_type` are unchanged; for a group they remain
-  the first entry's. `dependency_count` is `len(set(names))`.
+- `src/landing_ledger/model.py:110-117`: `UpdateMetadata` gains `dependency_count: int = 1` (distinct
+  dependencies in the block), `group: str | None = None` (the first `dependency-group`), and a
+  `grouped` property: `dependency_count > 1 or group is not None`.
+- `src/landing_ledger/github.py:51` adds `DEPENDENCY_GROUP`. In `update_metadata` (`:197-209`), the
+  function collects every `dependency-name` with `findall`. `dependency`, `ecosystem`, and
+  `update_type` are unchanged; for a group they remain the first entry's.
   - **Why the stored values didn't change.** `record.permitted_by` writes `dependency`,
     `ecosystem`, and `update_type` into content-addressed landing facts. Any change to them moves
     stored rows into `observation_conflict` (`src/landing_ledger/CLAUDE.md`).
-  - **Why the count can't move a stored fact.** No record, observation, or `asdict` reads it:
-    `permitted_by`, `what_changed`, and `bump_proposer.observation.bump_facts` all use explicit
-    keys, and the one `asdict` in `landing_ledger/cli.py:403` serialises audits, not metadata.
-- `src/bump_proposer/cli.py:311-320`: a group (`dependency_count > 1`) returns
-  `Route("skip", "grouped: the update moves 9 dependencies together, and a standing package
-  carries one")`. The pass reports it as `skipped`, which isn't in `FINDING_STATUSES`.
+  - **Why the new fields can't move a stored fact.** No record, observation, or `asdict` reads
+    them. `permitted_by`, `what_changed`, and `bump_proposer.observation.bump_facts` all use
+    explicit keys. The one `asdict` in `landing_ledger/cli.py:403` serialises `RepoAudit`
+    (`audit.py:307`), whose fields are counts, a branch status, and findings, with no
+    `PendingUpdate` or `UpdateMetadata`.
+- `src/bump_proposer/cli.py:311-321`: a group (`update.grouped`) returns `Route("skip", "grouped:
+  9 dependency update(s) in the minor-and-patch group, and the title states no single delta")`. The pass reports it as `skipped`, which isn't in `FINDING_STATUSES`.
   - The check runs after the no-tooling branch and before the title and trailer agreement check.
     That agreement check is byte-for-byte unchanged, so a single dependency still reaches it.
-  - Both early checks moved into `_before_the_title` (`cli.py:286`), called at `cli.py:338`. This
+  - Both early checks moved into `_before_the_title` (`cli.py:286`), called at `cli.py:339`. This
     keeps `_consider` within ruff's C901 limit; adding the group check took it to 11.
 - `src/bump_proposer/cli.py:182-187`: the `FINDING_STATUSES` comment names `grouped` beside
   `unclassifiable` as a deliberate non-finding.
@@ -70,11 +75,15 @@ could correct without moving stored facts. I changed none of them.
 - **`landing_ledger.github.read_landing` → `record.permitted_by`** (`record.py:442-452`):
   - **What it does with a group.** Writes the first entry's name and update type, and only on the
     `auto_merge_rule` basis.
-  - **Where groups actually landed.** The merged infraops-mcp-server groups (#160, #141, #121, and
-    earlier) were merged by `alobar-sds-dispatch[bot]`, so they're recorded on the change-record or
-    inert-policy basis, which writes no update keys.
-  - **What a rule-basis group would record.** One of N names and the first type, while the gate's
-    `fetch-metadata` reads its own output for the group.
+  - **Where groups actually landed (read with `gh api .../pulls/<n>`, `merged_by`).** #95, #99,
+    #101, #102, #105, #114, #121, #141 and #160 (2026-09-06 to 2026-11-01) were merged by
+    `alobar-sds-dispatch[bot]`. Those are the orchestrator's landings, which carry a change-record or
+    inert-policy trailer, and those bases write no update keys. #62, #70, #77, #84 and #87
+    (2026-08-07 to 2026-08-30) were merged by `github-actions[bot]`, the repository's own gate.
+    If the ledger recorded them on the `auto_merge_rule` basis (`basis_of` decides it from the gate's
+    arming, `record.py:276`), **their stored rows hold the first entry's name and update type**.
+    I didn't read the stored rows. They're immutable either way, and this change derives the same
+    three values, so it moves none of them.
   - **Why the audit verdict stands.** Under the rule six repositories carry (`3457db3c`,
     `permits_any_update_type`), the audit reads the ecosystem only, so its verdict is right.
   - Follow-up only.
@@ -130,12 +139,14 @@ New tests:
 - `tests/landing_ledger/test_github.py`:
   - `GROUPED_MESSAGE` (`:215`) is #172's subject and block, names and versions only.
   - `test_a_grouped_update_counts_its_dependencies_and_keeps_the_first_entrys_values` (`:227`).
-  - `test_a_single_dependency_counts_one` (`:242`, community-atlas#12's shape).
-  - `test_one_dependency_named_for_two_directories_counts_one` (`:256`).
+  - `test_a_single_dependency_counts_one` (`:244`, community-atlas#12's shape: no group).
+  - `test_a_one_entry_group_is_grouped_by_its_group_field` (`:273`, #70's block).
+  - `test_one_dependency_named_for_two_directories_counts_one` (`:283`).
 - `tests/bump_proposer/test_consider.py`:
-  - `test_a_grouped_update_is_skipped_rather_than_ambiguous[failed|passed]` (`:485`) runs the real
-    message through `update_metadata` and `_consider` and asserts `skip`, `grouped`,
-    `9 dependencies`, and no alert key.
+  - `test_a_grouped_update_is_skipped_rather_than_ambiguous[failed|passed]` (`:491`) runs #172's
+    message through `update_metadata` and `_consider` and asserts `skip`, `grouped`, the count
+    and group name, and no alert key.
+  - `test_a_one_entry_group_is_skipped_rather_than_ambiguous` (`:516`) does the same for #70.
 - Unchanged and still green: `test_a_title_and_a_trailer_that_disagree_are_ambiguous`, the
   single-dependency disagreement test.
 
@@ -144,23 +155,29 @@ around each mutation and restore.
 
 | Mutation | Result |
 | --- | --- |
-| Grouped branch made a no-op (`if False and ...`) | 2 failed (both `test_a_grouped_update_is_skipped...` cases) |
-| `dependency_count=1` | 3 failed (the two consider cases and the count test) |
-| `len(names)` instead of `len(set(names))` | Survived at first. I added the two-directory test, and the mutation then failed it (1 failed). |
+| Grouped branch made a no-op (`if False and ...`) | 3 failed (the three consider cases) |
+| `dependency_count=1` | 3 failed |
+| `len(names)` instead of `len(set(names))` | Survived in the first round. I added the two-directory test, and it now fails (1 failed). |
+| Boundary `dependency_count >= 1` | 64 failed, including the single-dependency disagreement test |
+| `group=None` (group field ignored) | 5 failed |
+| `or` → `and` in `grouped` | 2 failed |
 
-Restored: 645 passed.
+Restored: 647 passed.
 
 `make check`, with its own database `orchestrator_test_hq_w_351`:
 
 - **Lint, format, and type check:** "All checks passed!", "1062 files already formatted", and
   "0 errors, 0 warnings".
-- **Tests:** `10 workers [15394 items]`, then **15,393 passed, 1 skipped**, exit 0.
+- **Tests (final run, at `7f78257b`):** `10 workers [15396 items]`, then **15,395 passed,
+  1 skipped**, exit 0. The comment-only edit in the last commit was checked with `ruff check` and
+  `ruff format --check`.
 
 `code-standards risk`: `normal`.
 
 `/code-review` at medium raised three findings, none blocking:
 
-- **A grouped PR with failed checks or a hold now skips without an alert.** Not a regression.
+- **A grouped PR with failed checks or a hold now skips without an alert.** (Raised on the first
+  commit.) Not a regression.
   Before this change, a group carrying an update type always stopped at the agreement check as
   `ambiguous` and never reached hold or alert routing. A group in a no-tooling ecosystem still
   alerts, because that branch runs first.
@@ -197,8 +214,9 @@ ADR-0055 amendment):
    - The root `CLAUDE.md` says the launchers don't share exit codes 2 and 3. So the "fetched the
      value" set (for example `{0, 3}` for this lane, where 1 is a tool or credential failure) must
      be declared per consumer in the registry beside `healthchecks_check`, never assumed globally.
-   - The check listing exposes no exit status, so this needs the pings endpoint. Before planning
-     on it, verify whether the `Rotation / Healthchecks` read-only key may read pings.
+   - Unverified: I believe the check listing doesn't expose a ping's exit status, which would
+     mean reading the pings endpoint. Verify that, and whether the `Rotation / Healthchecks`
+     read-only key may read pings, before planning on it.
 2. **Observation read**, the precedent amendment 9 set for the drift-reporter's readers. The lane
    posts an observation per run once it holds the value, and the executor reads it with
    `observation_source` and `observation_subject`. This adds no Healthchecks semantics, but it
@@ -230,8 +248,14 @@ All are in layers that already cover them; I added no new file under `src/` or `
 
 - **What I left out on purpose.** I didn't change what any lander admits, or any stored fact. A
   defaulted dataclass field keeps every existing `UpdateMetadata(...)` call valid.
-- **Is the discriminator right?** Distinct names, not `dependency-group`. A one-entry group with a
-  single-delta title still routes, and a multi-directory single dependency still routes.
+- **Is the discriminator right?** Either signal: distinct names or the group field. The first
+  version used the count alone, and the review pass caught that #70's one-entry group would still
+  be `ambiguous`. A single update with no group field still routes, and so does one dependency
+  listed for two directories.
+- **A cost of the group field.** A one-entry group carries a real single delta, which the factory
+  could propose if the title parser read the group suffix. It's now `skipped`, not routed. That's
+  the same outcome a group gets, and better than the `ambiguous` finding it had. Widening
+  `landing_ledger.titles` is a separate decision, because the audit shares that parser.
 - **One residual exposure.** A group whose first entry carries no `update-type` used to skip as
   `unclassifiable` and now skips as `grouped`. Both are `skipped`, so the pass result is the same.
 
@@ -242,7 +266,9 @@ All are in layers that already cover them; I added no new file under `src/` or `
 - **Follow-ups for HQ to place:**
   - The quoted-name defect for single scoped npm dependencies.
   - Group-aware keys for a grouped no-tooling alert.
-  - The first-entry `update_type` in audit and records under pre-`3457db3c` revisions.
+  - The first-entry `update_type` in audit and records under pre-`3457db3c` revisions, including
+    any rule-basis rows for #62, #70, #77, #84 and #87.
+  - Whether a one-entry group is routed as its single dependency (a title-parser change).
 
 ## Standards followed
 
@@ -252,7 +278,8 @@ All are in layers that already cover them; I added no new file under `src/` or `
   message with no `dependency-name` still returns `None`, which every reader already treats as
   unreadable or a finding. The group skip is a reported `skipped` outcome with a detail line, not a
   silent drop.
-- **Rule 5 (never log secrets or full bodies):** the detail line carries a count only. Test
+- **Rule 5 (never log secrets or full bodies):** the detail line carries a count and the group
+  name only. Test
   fixtures carry dependency names, versions, and the subject line, with no tokens, URLs from the
   body, or bodies.
 - **BWS standards:** nothing token-shaped in any file, fixture, or commit.
