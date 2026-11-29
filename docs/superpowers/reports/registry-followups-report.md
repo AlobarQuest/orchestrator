@@ -2,7 +2,7 @@ Outcome: done
 
 # Registry and ADR follow-ups after the D-48 B rotation pass: build report
 
-- PR: #PR_NUMBER, head `PR_HEAD`, against `main`. Not merged.
+- PR: #845 (`hq/registry-followups`), against `main`. Not merged. Code commit `57ed69e2`; the branch head adds this report only.
 - Base: `131ac9cb` (`origin/main` when the worktree was made). The handoff names `101e7f1f`. The
   two commits between them (#842 and #844) are dependency bumps that touch only `uv.lock`, so none
   of the four items differs between the two bases.
