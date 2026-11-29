@@ -29,7 +29,9 @@ rather than leaving revision 1's in its place. N-1's approver must be a named pe
 entry also carries its package content, read
 by the emitter at the verified approval's commit; the carrier refuses unless it hashes to that
 approval's `approved_hash`, then runs the proposer's `proposer_revised` and `no_new_copy` on it
-(fix round 2 on #839), so nothing it compares with is the lineage's or the command's word. So the
+(fix round 2 on #839), so nothing it compares with is the lineage's or the command's word. A
+reissue's revision must also be above every revision another verified event for the package names
+(`newest_other_approval`, the anchor), so a lineage that drops a later approval refuses. So the
 carrier relies on verified events, and there is no second chain reader to diverge.
 
 **NOTHING HERE WRITES.** `check` returns the observation body or the refusal; `cli.py` posts the
@@ -188,6 +190,7 @@ def _check(
     # After the carry form, so a reissue of the wrong shape is reported by its own condition.
     earlier: list[dict[str, Any]] = []
     if form == REISSUE_FORM:
+        _above_every_other_approval(payload, verified["revision"])
         earlier, last_earlier = _earlier_backed(payload, lineage, verified["revision"])
         _pinned_to_last_earlier(entry, package, last_earlier)
     return Checked(_observation(payload, approval, entry, credential_id, form, earlier))
@@ -229,6 +232,32 @@ def _verified_approval(
             f"(differs in {', '.join(differing)})"
         )
     return approval
+
+
+def _above_every_other_approval(payload: Mapping[str, Any], revision: object) -> None:
+    """The anchor (ADR-0055 amendment 39): the tip's revision is above every revision any other
+    verified `package.approved` event for the package names, as the emitter read them from the
+    one chain read (`newest_other_approval`). A lineage writer can drop a later approval and
+    build a tip on an older one, at a lower revision or the same one (whose own policy event
+    would equal the tip), and every approval the tip builds on still matches a real event; the
+    newer event is what refuses it. The tip's own event is excluded by its id, so a retry of
+    the same approval passes."""
+    anchor = payload.get("newest_other_approval")
+    if not isinstance(anchor, Mapping):
+        raise StandingRefusal("the payload states no newest other approval the emitter read")
+    newest = anchor.get("revision")
+    if type(newest) is not int or type(revision) is not int:
+        raise StandingRefusal(
+            "the chain's newest other approval of the package has no revision to order "
+            f"({anchor.get('reason') or 'the emitter stated no reason'})"
+        )
+    if anchor.get("event_id") == payload.get("approval_event_id"):
+        raise StandingRefusal("the newest other approval the emitter stated is the tip's own")
+    if newest >= revision:
+        raise StandingRefusal(
+            f"the chain holds an approval of revision {newest} of the package, not below the "
+            f"tip's revision {revision}"
+        )
 
 
 def _earlier_backed(

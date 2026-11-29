@@ -453,6 +453,17 @@ is advisory.
 The carrier matches the lineage's one approval on the payload's revision, wherever the lineage
 lists it, and refuses a lineage that records an approval of a later revision.
 
+A lineage can also drop a later approval, so the chain anchors a reissue (ADR-0055 amendment 39,
+"The anchor"). From the same chain read, the emitter states `newest_other_approval`: the highest
+revision any verified `package.approved` event for the package (by `source.ref`) names, other than
+the tip's own event, its event id, and a `reason` when it has no revision to state. An event whose
+revision isn't an integer is stated with none, never skipped. The carrier refuses a reissue
+unless that revision is an integer below the tip's and its event isn't the tip's own, before it
+checks the earlier approvals. A retry of the same approval passes, since its own event is
+excluded. A second event for the tip's revision refuses, and the revision goes to a person. The
+key is stated only beside `earlier_approvals`, and both intake routes ignore it. Revision 1's
+carry doesn't read it: `proposer_generated` pins that revision to the registry row.
+
 The decomposition gate admits the policy approver on a revision above 1 only when the snapshot
 names exactly one of the two reissue providers, its `credential_id` isn't a hand-rotated id, and
 the carrier's record is present and states `form: "reissue"`. At revision 1 the record states

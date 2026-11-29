@@ -289,6 +289,8 @@ def test_a_policy_approved_reissue_s_payload_states_its_earlier_approvals(
         ("revision_1", 1, True),
         ("last_earlier", 1, True),
     ]
+    # The anchor sits beside them: revision 1's event, the tip's own (`evt-2`) excluded.
+    assert payload["newest_other_approval"] == {"revision": 1, "event_id": "evt-1", "reason": None}
 
 
 def test_a_forged_revision_1_reaches_the_payload_unbacked(
@@ -309,7 +311,7 @@ def test_a_person_approved_revision_states_no_earlier_approvals(
     """Only a policy's later revision builds on an earlier approval; every other payload is
     unchanged."""
     payload = _emit(tmp_path, monkeypatch, "devon", [event(approval(1))])
-    assert "earlier_approvals" not in payload
+    assert "earlier_approvals" not in payload and "newest_other_approval" not in payload
 
 
 def test_a_policy_approved_later_revision_of_another_profile_states_none(
@@ -319,4 +321,4 @@ def test_a_policy_approved_later_revision_of_another_profile_states_none(
     payload = _emit(
         tmp_path, monkeypatch, "policy:dependency-update@v3", [event(approval(1))], "software"
     )
-    assert "earlier_approvals" not in payload
+    assert "earlier_approvals" not in payload and "newest_other_approval" not in payload

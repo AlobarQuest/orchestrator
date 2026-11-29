@@ -289,6 +289,16 @@ def _earlier_entries(
     return entries
 
 
+def _newest_other(lineage: dict[str, Any], tip_event_id: str) -> dict[str, Any]:
+    """What the emitter states as the anchor when the chain holds exactly the lineage's events:
+    the highest revision approved by any event other than the tip's own."""
+    (newest,) = sorted(
+        (a for a in lineage["approvals"] if a["event_id"] != tip_event_id),
+        key=lambda a: a["revision"],
+    )[-1:]
+    return {"revision": newest["revision"], "event_id": newest["event_id"], "reason": None}
+
+
 def _reissue(
     row: dict[str, Any] | None = None,
     edit: Callable[[dict[str, Any]], None] | None = None,
@@ -309,6 +319,7 @@ def _reissue(
         "approval_event_id": approval["event_id"],
         "approval_ledger_commit": approval["commit"],
         "earlier_approvals": _earlier_entries(carried, package["revision"], approved),
+        "newest_other_approval": _newest_other(carried, approval["event_id"]),
     }
     assert {k: payload[k] for k in ("revision", "content_hash")} == {
         "revision": verified["revision"],
@@ -444,6 +455,7 @@ def _third_revision() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], R
         "approval_event_id": approval["event_id"],
         "approval_ledger_commit": approval["commit"],
         "earlier_approvals": _earlier_entries(carried, 3, second),
+        "newest_other_approval": _newest_other(carried, approval["event_id"]),
     }
     return package, carried, payload, RegistryEntry(REGISTRY, REGISTRY_COMMIT, row)
 
@@ -611,6 +623,7 @@ def test_a_reissue_whose_package_id_isn_t_its_credential_s_refuses(tmp_path: Pat
         "approval_event_id": approval["event_id"],
         "approval_ledger_commit": approval["commit"],
         "earlier_approvals": _earlier_entries(carried, package["revision"], approved),
+        "newest_other_approval": _newest_other(carried, approval["event_id"]),
     }
     found = RegistryEntry(REGISTRY, REGISTRY_COMMIT, entry.credential)
     refused = _check_reissue(tmp_path, package, carried, payload, found)

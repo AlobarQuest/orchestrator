@@ -882,6 +882,29 @@ def test_revision_1_of_a_reissue_type_runs_the_lane_form_and_refuses(
     assert not [line for line in lines if line["event"] == "standing_approval.fact"]
 
 
+@pytest.mark.parametrize("flagged", [False, True], ids=["as-registered", "flagged"])
+def test_the_command_refuses_a_system_bearer_fixture_on_not_hand_rotated(
+    rig: Rig, capsys: pytest.CaptureFixture[str], flagged: bool
+) -> None:
+    """Amendment 39 exit check 2: a fixture package for `orchestrator-system-bearer`, published
+    as the proposer would revise it, exits 1 on `not_hand_rotated` through the real command. Its
+    row as registered refuses for that and anything else; flagged `rotated_by_sds`, the id is
+    the one refusal."""
+    row = _real_row("orchestrator-system-bearer")
+    if flagged:
+        row["rotated_by_sds"] = True
+    approved = _approved(row)
+    rig.publish(row, approved, _tip(approved))
+    code, lines = _run(capsys, "orchestrator-system-bearer")
+    assert code == 1
+    refused = _verdict(lines)
+    assert NOT_HAND_ROTATED in refused
+    if flagged:
+        assert refused == [NOT_HAND_ROTATED]
+    (reason,) = [line["reason"] for line in lines if line.get("condition") == NOT_HAND_ROTATED]
+    assert "orchestrator-system-bearer is a hand-rotated identity" in reason
+
+
 def test_a_last_rotated_infraops_doesn_t_serve_is_unreadable_for_a_reissue(
     rig: Rig, capsys: pytest.CaptureFixture[str]
 ) -> None:
