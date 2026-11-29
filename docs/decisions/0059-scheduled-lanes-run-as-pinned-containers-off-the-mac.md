@@ -661,8 +661,9 @@ One container per lane already gives each lane its own process, filesystem and e
   rotation executor to the VPS, it carries out each lane token's rotation between Devon's mint and
   his revoke (Q3, decided). Before then it carries out a lane token's first issue and any early or
   leak reissue the same way, from its inbox (Amendment 2). Both App keys join ADR-0055's
-  hand-rotated set, as the `alobar-sds-rotation` App's key did (Q4 and Q9, decided): Devon rotates
-  each on its App's settings page, and no executor handles either. Each is registered as class
+  hand-rotated set, as the `alobar-sds-rotation` App's key did (Q4 and Q9, decided): the keys rotate
+  through the executor's `github-app-private-key` adapter (ADR-0055 Amendment 35), and their rows
+  stay `rotated_by_sds = false` until that amendment's exit checks pass. Each is registered as class
   `github-app-private-key`, whose interval in infraops's rotation policy (`CLASS_POLICY` in
   `src/security-drift/cred-rotation.ts`) is 365 days, so both keys have the same interval, and Devon
   rotates both in the same sitting (Devon's D-11 addendum, 2026-11-06).

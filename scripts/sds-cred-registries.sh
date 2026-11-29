@@ -12,8 +12,9 @@
 #     sds_cred_registries <clone-root> <config-dir>  # the four registries, and their list
 #     sds_infraops_session <subcommand> [args...]    # a person's infraops command (deploy.md)
 #
-# THE LIST NAMES FOUR REGISTRIES, the same four as the Mac's: the `.cred-consumers.toml` of
-# infraops-mcp-server, change-manager, factory-runner and orchestrator, each at `main`. infraops'
+# THE LIST NAMES FOUR REGISTRIES: the `.cred-consumers.toml` of infraops-mcp-server,
+# change-manager, factory-runner and orchestrator, each at `main`. The Mac's hand-kept list names
+# these four and others besides (registries outside the executor's four, D-86 item 3). infraops'
 # exposure scan (Infra Brain rule 1032, `cred.exposure-rotate`) reads exposures from the registries
 # the list names, so a shorter list hides every exposure declared in the one it drops. A registry
 # file missing from its clone therefore stops the pass (return 2) instead of being left out.
