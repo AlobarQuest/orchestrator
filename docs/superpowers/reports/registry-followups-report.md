@@ -174,7 +174,8 @@ asserts the clones and the written list, not the header).
   local `main` was behind `origin/main`, so it reviewed other merged work too; I reran it on the
   right range.
 - `make check` started before the report file existed. The PR's CI covers the full tree,
-  including the layer manifest for the new report (see the PR's checks).
+  including the layer manifest for the new report: on PR #845, `Quality` (15m7s), `Rollout
+  transcription currency` and `Runner consumer compatibility` all pass.
 
 ## Files changed
 
