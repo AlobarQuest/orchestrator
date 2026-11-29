@@ -528,6 +528,14 @@ rotate_requested = "2026-11-28"
   observation_subject = "snapshot:hetzner-vps"
   note = "through observe-run.sh; launchd com.devon.hetzner-snapshot Sunday 03:00; Keychain Claude/BWS_ACCESS_TOKEN_VPS_BACKUP (broad account); no Healthchecks check"
 
+  [[credential.consumer]]
+  kind = "runtime-fetch"
+  repo = "vps-backup"
+  ref = "ovh-backup-check.sh"
+  observation_source = "recovery_floor"
+  observation_subject = "snapshot:ovh-vps"
+  note = "through observe-run.sh; launchd com.devon.ovh-backup-check daily 09:00; the bearer fetched from BWS by UUID at run time; Keychain Claude/BWS_ACCESS_TOKEN_VPS_BACKUP (broad account); Healthchecks check ovh-backup-check, which pings success whether or not the post lands"
+
 # The factory-runner WORKER bearer. Seven repositories hold it as the write-only Actions
 # secret FACTORY_RUNNER_TOKEN, each beside FACTORY_RUNNER_CREDENTIAL_KEY_ID, the entry's key
 # id, which a rotation doesn't change. project-standards holds it again since it became a
@@ -1471,9 +1479,11 @@ rotated_by_sds = false
 # (4.0.0-beta.473) at HQ gate G-88 (2026-11-22), team-wide read, write and deploy, never
 # read:sensitive, and stored in `Rotation / Keepers` with a single-secret read grant for
 # `lane-secrets-broker`. No fingerprint: no session has read the value. The coolify-api-token
-# adapter (ADR-0055 amendment 33) types this class, but the row is not rotated_by_sds until the dev
-# Coolify measurement (D-82 item 14) and the canary application (item 13 C) exist, so it falls to
-# the manual checklist.
+# adapter (ADR-0055 amendment 33) types this class, and both of its proofs exist: HQ gate G-107
+# measured it on dev Coolify (D-82 item 14, yes), and G-108 created the canary application
+# `ei6uef5tawqxw9hteagcdt0t` (item 13 C). The row is still not rotated_by_sds, so it falls to the
+# manual checklist: each rotation needs Devon's mint and revoke (D-82 item 12 A), which D-86 left
+# for Phase 2.
 [[credential]]
 id = "coolify-change-window-token"
 class = "coolify-api-token"
