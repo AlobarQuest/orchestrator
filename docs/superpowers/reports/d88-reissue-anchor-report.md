@@ -137,7 +137,7 @@ state the anchor through a new `_newest_other` helper.
   - Proposer: the system id passing `not_hand_rotated`.
   - A separate run moved the key outside its `if`, so every payload stated it. It was killed:
     2 tests of `test_earlier_approvals.py` failed. That makes 11 of 11.
-- **`make check`**: <MAKE_CHECK_RESULT>
+- **`make check`**: green on `70bd8215` (exit 0), 15,406 passed and 1 skipped. An earlier run is discarded, because a mutation briefly edited a source file while it ran.
 - **Code-standards risk**: `normal`, so no vendor review is needed.
 - **`/code-review`** (medium) returned five findings. I made no change for any of them:
   - The same-revision refusal is HQ's design, stated in the ADR and pinned by test 1b.
@@ -148,7 +148,7 @@ state the anchor through a new `_newest_other` helper.
     events.
   - The anchor runs before the earlier-approval checks on purpose, and the operations page states
     that order.
-- **CI**: <CI_RESULT>
+- **CI**: PR #841 at `70bd8215`: all three checks pass. `Quality` (run 46220063766) collected 15,393 passed and 14 skipped; `Runner consumer compatibility` and `Rollout transcription currency` pass. This report-only commit triggers another run; HQ reads its count.
 
 ## Real data
 
