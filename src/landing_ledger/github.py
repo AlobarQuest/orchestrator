@@ -188,17 +188,22 @@ def update_metadata(message: str, head_ref: str | None) -> UpdateMetadata | None
     condition reads no update type at all -- and it is exactly what a future revision keyed on
     update types would be transcribed against wrongly. Read the pinned action before writing such
     a transcription.
+
+    A GROUPED UPDATE KEEPS THE FIRST ENTRY'S VALUES, because landing records already store them
+    and a record's facts are frozen. `dependency_count` says how many distinct dependencies the
+    block names, so a reader can tell a group from one dependency without parsing the title.
     """
-    name = DEPENDENCY_NAME.search(message)
-    if name is None:
+    names = DEPENDENCY_NAME.findall(message)
+    if not names:
         return None
     kind = UPDATE_TYPE.search(message)
     segments = (head_ref or "").split("/")
     ecosystem = segments[1] if len(segments) > 2 and segments[0] == "dependabot" else None
     return UpdateMetadata(
-        dependency=name.group(1),
+        dependency=names[0],
         ecosystem=ecosystem,
         update_type=kind.group(1) if kind is not None else None,
+        dependency_count=len(set(names)),
     )
 
 

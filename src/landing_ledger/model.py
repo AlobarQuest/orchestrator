@@ -103,6 +103,10 @@ class UpdateMetadata:
     dependency: str
     ecosystem: str | None
     update_type: str | None
+    # How many distinct dependencies the block names. More than one is a grouped update, and then
+    # `dependency` and `update_type` are the FIRST entry's only. No record carries this count, so
+    # adding it moves no stored fact; `bump_proposer` reads it to leave a group alone.
+    dependency_count: int = 1
 
 
 @dataclass(frozen=True)

@@ -179,11 +179,12 @@ FAILURE_SETTLE_SECONDS: Final = 3600
 
 # What makes a pass a FINDING rather than a clean run.
 #
-# `unclassifiable` is deliberately ABSENT. A title with no single delta (a multi-clause range, a
-# grouped bump) is a refusal nothing can ever clear, which the estate rules an exception rather
-# than a finding: the control that reports it forever stops being read. So are `would-create`,
-# `created`, `would-alert` and `alerted` (bridge Part 3): a created package and an alert held open
-# are this lane's ordinary output, and the alert is what tells a person.
+# `unclassifiable` and `grouped` are deliberately ABSENT (both are `skipped`). A title with no
+# single delta (a multi-clause range) or an update moving several dependencies at once is a
+# refusal nothing can ever clear, which the estate rules an exception rather than a finding: the
+# control that reports it forever stops being read. So are `would-create`, `created`,
+# `would-alert` and `alerted` (bridge Part 3): a created package and an alert held open are this
+# lane's ordinary output, and the alert is what tells a person.
 FINDING_STATUSES: Final = frozenset(
     {
         "error",
@@ -282,20 +283,10 @@ def _alert(pending: PendingUpdate, ecosystem: str, dependency: str, why: str) ->
 RANGE_OPERATORS: Final = {"pip": frozenset(), "uv": frozenset({">=", "=="}), "npm": frozenset()}
 
 
-def _consider(
-    pending: PendingUpdate,
-    rule: LandingPolicy,
-    packages: dict[tuple[str, str], StandingPackage],
-    now: datetime,
-    *,
-    holds: tuple[Hold, ...],
-) -> Route:
-    """Decide what this open pull request is, or say why it is nothing to do here.
-
-    It routes the bump first (act, create or alert), then asks whether the cascade still has it.
-    Asking in that order is what lets one rule hold an alert while a re-run's failure settles,
-    whichever route raised it. `holds` are the member record's holds on this repository.
-    """
+def _before_the_title(
+    pending: PendingUpdate, rule: LandingPolicy, now: datetime, *, holds: tuple[Hold, ...]
+) -> Route | None:
+    """The routes decided from the update bot's metadata alone, before the title is read."""
     update = pending.update
     if update is not None and update.ecosystem is not None and update.ecosystem not in TOOLING:
         # NO TOOLING (bridge Part 3). The factory has no profile for this ecosystem, so a bump the
@@ -317,6 +308,36 @@ def _consider(
         )
         return _gated(route, pending, rule, update.ecosystem, None, now)
 
+    if update is not None and update.dependency_count > 1:
+        # A GROUPED UPDATE (infraops-mcp-server#172). The trailer lists every dependency, so its
+        # first `update-type` is one entry's, not the pull request's, and the title states no
+        # single delta. A standing package carries one dependency, so this lane has nothing to
+        # propose, and nothing it could do clears the skip: an exception, not a finding.
+        return Route(
+            "skip",
+            f"grouped: the update moves {update.dependency_count} dependencies together, and a "
+            "standing package carries one",
+        )
+    return None
+
+
+def _consider(
+    pending: PendingUpdate,
+    rule: LandingPolicy,
+    packages: dict[tuple[str, str], StandingPackage],
+    now: datetime,
+    *,
+    holds: tuple[Hold, ...],
+) -> Route:
+    """Decide what this open pull request is, or say why it is nothing to do here.
+
+    It routes the bump first (act, create or alert), then asks whether the cascade still has it.
+    Asking in that order is what lets one rule hold an alert while a re-run's failure settles,
+    whichever route raised it. `holds` are the member record's holds on this repository.
+    """
+    early = _before_the_title(pending, rule, now, holds=holds)
+    if early is not None:
+        return early
     bump = bump_of(pending.title)
     declared_by_title = bump.declared if bump is not None else None
     declared_by_bot = pending.update.update_type if pending.update is not None else None
