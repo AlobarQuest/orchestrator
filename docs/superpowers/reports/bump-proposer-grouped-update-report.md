@@ -172,6 +172,10 @@ Restored: 647 passed.
   1 skipped**, exit 0. The comment-only edit in the last commit was checked with `ruff check` and
   `ruff format --check`.
 
+CI on #840 at `080f1e8b` (run 46217685551): `Quality` passed (15,382 passed, 14 skipped, which is
+15,396 in all), and `Rollout transcription currency` and `Runner consumer compatibility` passed.
+The commit after it adds only this paragraph to the report.
+
 `code-standards risk`: `normal`.
 
 `/code-review` at medium raised three findings, none blocking:
