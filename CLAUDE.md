@@ -383,7 +383,9 @@ Subsystem rules continue in nested files that load only when a session reads fil
   it; at a reissue it also requires the emitter's `earlier_approvals`, revision 1's and revision
   N-1's, both matched to verified chain events, N-1's approved by a named person, and runs
   `proposer_revised` and `no_new_copy` against N-1's content as the emitter read it at that approval's commit, bound by hashing to its
-  verified `approved_hash`; nothing it trusts comes from the command's run), then records `work_carrier` /
+  verified `approved_hash`, and refuses unless the tip's revision is above every other verified
+  approval event for the package, the emitter's `newest_other_approval`; nothing it trusts comes
+  from the command's run), then records `work_carrier` /
   `standing_approval_check` under its own identity
   (`WORK_CARRIER_OBSERVATION_KEY_ID`, never `orchestrator-system`) before the intake; the
   decomposition gate admits the policy approver only beside that record, `recorded_by`

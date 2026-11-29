@@ -7572,7 +7572,8 @@ Its flag was set on 2026-11-01 (`c2f6ffbf`), and amendment 18 says it "is handed
 registry's own usage calls a credential handed over when its revision 1 is approved (line 448).
 D-88's question listed it among option A's packages; the recorded standing answer excludes "a
 credential's first hand-over to the executor".
-(A) A first hand-over: Devon approves revision 1 by name, and every reissue after it is covered.
+(A) A first hand-over: Devon approves revision 1 by name, and a reissue after it is covered when
+a named person approved the revision before it (fix round 2 on #839).
 (B) Covered: R1 adds a revision-1 form for a reissue type (a re-render from the row equal to the
 package, infraops `last_rotated` null, the rest of `reissue`), and its first run is also the first
 proof of the executor writing the seven `FACTORY_RUNNER_TOKEN` Actions secrets. The plan
@@ -7597,9 +7598,10 @@ A scheduled reissue isn't an exposure, so nothing here opens or closes one (Infr
 - **A re-rendered wording, a new written copy, a changed reach or authority, a person's act, a
   hand-rotated identity, or an unlisted type sends the revision to Devon**, each by a named
   refusal.
-- **The carrier doesn't compare content.** `proposer_revised`, `no_new_copy` and `rotated_before`
-  are held only by the command, before the approval exists; the carrier checks shape, as it skips
-  infraops for D-34.
+- **The carrier compares content only with a chain-verified revision N-1.** It runs
+  `proposer_revised` and `no_new_copy` on revision N-1's content as the emitter read it at that
+  approval's commit (fix round 2 on #839). `rotated_before` is the command's fact alone, because
+  the carrier skips infraops, as it does for D-34.
 
 ### Passages it governs
 
@@ -7608,7 +7610,7 @@ This amendment edits none of them.
 | Passage | Disposition |
 |---|---|
 | Amendment 22 items 2 and 3, the standing approval of a lane credential's revision 1 | Stand for revision 1. R1 and R2 add a second form beside them. |
-| Amendment 38, "What approves each rotation" ("Revision 2 and later needs Devon's approval by name") | Superseded for the covered rows by D-88 A once R1 to R4 merge. |
+| Amendment 38, "What approves each rotation" ("Revision 2 and later needs Devon's approval by name") | Superseded by D-88 A, once R1 to R4 merge, for a covered row's reissue whose revision N-1 a named person approved. A reissue over a policy-approved one still needs Devon by name (fix round 2 on #839). |
 | Decision 4, the hand-rotated set and the SYSTEM and VERIFIER bearers | Stand, and are refused by name (decision item 6). |
 | intent-packages `approval-policy.toml`, the rotation grant's rationale ("Revision 2 and later, and every other type, stay Devon's", line 151) | Changes with R3. |
 | Root `CLAUDE.md` line 377, `src/rotation_proposer/CLAUDE.md` line 5, `src/orchestrator/services/intake/CLAUDE.md` lines 24-35 | Change with R2. |
@@ -7702,3 +7704,20 @@ row's). Nothing ties the command's passing run to the tip, and
 that no longer weakens the carry, because every input the carry compares with is the tip's own
 content or content bound to a chain-verified event. D-34's carrier still pins more of a lane
 revision 1: `proposer_generated` re-renders the whole package from the registry row.
+
+The anchor (2026-11-29, HQ's design on the Opus re-review of #839 at `40f8da70`, F1) closes the
+lowered N. A writer of intent-packages `main` without the append password could delete a later
+approval from `lineage.yaml` and build a tip on an older person-approved revision, at a lower
+revision or at the dropped approval's own revision. The tip, revision 1 and revision N-1 each
+still matched a real verified event. So, from the same chain read, the emitter states in
+`newest_other_approval` the highest revision any verified `package.approved` event for the
+package (by `source.ref`) names, other than the tip's own event, and that event's id. An event
+whose revision isn't an integer is stated without one. The carrier refuses a reissue unless that
+revision is an integer below the tip's and the event isn't the tip's own. A retry of the same
+approval passes, because its event is excluded by id. A second event for the tip's revision
+refuses for good; intent-packages emits one only in the window between its emit and its lineage
+write, and the next revision is then a reissue over a policy approval, which goes to Devon. The
+issue form doesn't take the anchor: `proposer_generated` pins revision 1 whole to the registry
+row, and intake refuses a registered revision restated from another commit as
+`revision_conflict`. The anchor adds no credential, network path or chain read. It doesn't
+relax the rule that a named person approved revision N-1; that rule is Devon's to change.

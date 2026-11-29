@@ -247,7 +247,7 @@ export WORK_WATCHER_ORCHESTRATOR_TOKEN="$WORK_CARRIER_ORCHESTRATOR_TOKEN"
 
 # THE REPOSITORIES ARE THE WATCHER'S, NOT LISTED HERE: `work-watcher repositories` prints the
 # packages repository and each repository whose pull request a live record names, the only
-# GitHub reads this pass makes (ADR-0059 decision 2: the mint names only the lane's
+# repositories this pass reads on GitHub (ADR-0059 decision 2: the mint names only the lane's
 # repositories). AN UNDERIVABLE LIST MINTS NOTHING, AND SAYS SO, on this launcher's scale: the
 # subcommand exits 1 for an unreadable listing and 2 for a missing credential, as the watcher's
 # pass would, and that code is the pass's; any other non-zero code is passed through verbatim.
@@ -270,8 +270,9 @@ done <<< "$REPOSITORIES"
 # its repositories. The App's key goes from the BWS read straight to the mint's stdin in its
 # stored form, base64 of the PEM; it is never in a variable, an argument or a file, and the mint
 # runs without the lane's token or the socket's marker. The three permissions are what the pass's
-# reads use: the clone (`contents`), the watcher's one GET of a pull request (`pull_requests`), and
-# `metadata`, which GitHub grants with every token.
+# reads use: the clone and, for a policy-approved reissue, the emitter's fetch of revision N-1's
+# approval commit into it (`contents`, ADR-0055 amendment 39), the watcher's one GET of a pull
+# request (`pull_requests`), and `metadata`, which GitHub grants with every token.
 WORK_CARRIER_GITHUB_TOKEN="$(sds_bws_value "$READ_APP_KEY_UUID" \
   | env -u BWS_ACCESS_TOKEN -u SDS_SECRETS_SOCKET "$REPO_ROOT/.venv/bin/sds-github-mint" \
       --app-id "$READ_APP_ID" "${TARGETS[@]}" \
