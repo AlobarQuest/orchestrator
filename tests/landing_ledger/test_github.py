@@ -197,6 +197,107 @@ def test_a_commit_with_no_dependency_name_yields_no_metadata_at_all() -> None:
     assert update_metadata("chore: unrelated\n\nupdated-dependencies:\n", "dependabot/uv/x") is None
 
 
+# infraops-mcp-server#172's first commit as Dependabot wrote it on 2026-11-18: the subject and the
+# `updated-dependencies` block, names and versions only (the release-note links are dropped).
+_GROUPED_ENTRIES = (
+    ('"@anthropic-ai/sdk"', "1.8.0", "direct:production", "semver-minor"),
+    ('"@porkbunllc/mcp-server"', "0.65.4", "direct:production", "semver-minor"),
+    ("axios", "1.21.1", "direct:production", "semver-patch"),
+    ("esbuild", "0.28.2", "direct:development", "semver-patch"),
+    ("eslint", "10.15.0", "direct:development", "semver-minor"),
+    ("fast-xml-parser", "5.12.1", "direct:production", "semver-minor"),
+    ("prettier", "3.10.1", "direct:development", "semver-minor"),
+    ("typescript-eslint", "8.72.2", "direct:development", "semver-patch"),
+    ("vitest", "5.1.0", "direct:development", "semver-minor"),
+)
+GROUPED_TITLE = "build(deps): bump the minor-and-patch group across 1 directory with 9 updates"
+GROUPED_REF = "dependabot/npm_and_yarn/minor-and-patch-9b7a1cb35f"
+GROUPED_MESSAGE = (
+    f"{GROUPED_TITLE}\n\n---\nupdated-dependencies:\n"
+    + "".join(
+        f"- dependency-name: {name}\n  dependency-version: {version}\n"
+        f"  dependency-type: {kind}\n  update-type: version-update:{delta}\n"
+        "  dependency-group: minor-and-patch\n"
+        for name, version, kind, delta in _GROUPED_ENTRIES
+    )
+    + "...\n\nSigned-off-by: dependabot[bot] <support@github.com>\n"
+)
+
+
+def test_a_grouped_update_counts_its_dependencies_and_keeps_the_first_entrys_values() -> None:
+    """The count is what tells a group from one dependency (bump_proposer reads it). The three
+    stored values stay the first entry's, because `record.permitted_by` writes them into frozen
+    landing facts and a row recorded before the count existed must re-derive unchanged."""
+    metadata = update_metadata(GROUPED_MESSAGE, GROUPED_REF)
+
+    assert metadata is not None
+    assert metadata.dependency_count == 9
+    assert metadata.group == "minor-and-patch"
+    assert metadata.grouped
+    assert (metadata.dependency, metadata.ecosystem, metadata.update_type) == (
+        '"@anthropic-ai/sdk"',
+        "npm_and_yarn",
+        "version-update:semver-minor",
+    )
+
+
+def test_a_single_dependency_counts_one() -> None:
+    """community-atlas#12's shape: one entry, no group, a single delta in the title."""
+    single = (
+        "chore(deps): bump rapidfuzz from 3.14.5 to 3.14.6\n\n---\nupdated-dependencies:\n"
+        "- dependency-name: rapidfuzz\n  dependency-version: 3.14.6\n"
+        "  dependency-type: direct:production\n  update-type: version-update:semver-patch\n...\n"
+    )
+
+    metadata = update_metadata(single, "dependabot/pip/rapidfuzz-3.14.6")
+
+    assert metadata is not None
+    assert metadata.dependency_count == 1
+    assert metadata.group is None
+    assert not metadata.grouped
+
+
+# infraops-mcp-server#70 (merged 2026-08-09): a group with ONE entry. Its title carries the group
+# suffix, so it states no single delta, and only the `dependency-group` field says it is a group.
+ONE_ENTRY_GROUP_TITLE = (
+    "build(deps-dev): bump tsx from 4.23.5 to 4.23.9 in the minor-and-patch group"
+)
+ONE_ENTRY_GROUP_MESSAGE = (
+    f"{ONE_ENTRY_GROUP_TITLE}\n\n---\nupdated-dependencies:\n"
+    "- dependency-name: tsx\n  dependency-version: 4.23.9\n"
+    "  dependency-type: direct:development\n  update-type: version-update:semver-patch\n"
+    "  dependency-group: minor-and-patch\n...\n"
+)
+
+
+def test_a_one_entry_group_is_grouped_by_its_group_field() -> None:
+    """Kills: reading a group only from the count. One entry counts 1, so the group field is
+    the only signal, and without it the title's missing delta reads as a disagreement."""
+    metadata = update_metadata(ONE_ENTRY_GROUP_MESSAGE, "dependabot/npm_and_yarn/tsx-4.23.9")
+
+    assert metadata is not None
+    assert (metadata.dependency_count, metadata.group) == (1, "minor-and-patch")
+    assert metadata.grouped
+
+
+def test_one_dependency_named_for_two_directories_counts_one() -> None:
+    """Kills: counting entries instead of distinct names. A multi-directory update lists the same
+    dependency once per directory (the `directory` key `sds_members.holds` reads), and it is
+    still one dependency with one delta in its title, so it must not read as a group."""
+    two_directories = (
+        "chore(deps): bump ruff from 0.17.4 to 0.17.5 in /a, /b\n\n---\nupdated-dependencies:\n"
+        "- dependency-name: ruff\n  dependency-version: 0.17.5\n  directory: /a\n"
+        "  update-type: version-update:semver-patch\n"
+        "- dependency-name: ruff\n  dependency-version: 0.17.5\n  directory: /b\n"
+        "  update-type: version-update:semver-patch\n...\n"
+    )
+
+    metadata = update_metadata(two_directories, "dependabot/uv/ruff-0.17.5")
+
+    assert metadata is not None
+    assert metadata.dependency_count == 1
+
+
 # ---------------------------------------------------------------------------------------------
 # The factory's claim comes from the same place, and for the same reason.
 # ---------------------------------------------------------------------------------------------

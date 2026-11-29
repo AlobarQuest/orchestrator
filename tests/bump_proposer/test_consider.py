@@ -32,9 +32,17 @@ import pytest
 from bump_proposer.cli import FAILURE_SETTLE_SECONDS, _consider
 from bump_proposer.landing_policy import parse
 from bump_proposer.standing import StandingPackage
+from landing_ledger.github import update_metadata
 from landing_ledger.model import Check, PendingUpdate, UpdateMetadata
 from sds_members.client import Hold
 from tests.bump_proposer.test_landing_policy import LIVE
+from tests.landing_ledger.test_github import (
+    GROUPED_MESSAGE,
+    GROUPED_REF,
+    GROUPED_TITLE,
+    ONE_ENTRY_GROUP_MESSAGE,
+    ONE_ENTRY_GROUP_TITLE,
+)
 
 # The declaration `GET /api/landing-policy` served on 2026-08-31, parsed. ONE rule for every
 # repository: `docker` excluded, nothing asked about the version delta, and the required checks
@@ -477,6 +485,54 @@ def test_a_multi_clause_range_stays_unclassifiable() -> None:
     route = _consider(pending, RULE, PACKAGES, NOW, holds=())
 
     assert route.action == "skip" and route.detail.startswith("unclassifiable"), route.detail
+
+
+@pytest.mark.parametrize("checks", [FAILED, PASSED], ids=["failed", "passed"])
+def test_a_grouped_update_is_skipped_rather_than_ambiguous(checks: tuple[Check, ...]) -> None:
+    """Kills: dropping the grouped branch, which sends infraops-mcp-server#172 to the agreement
+    check as `ambiguous` (a finding) on every pass. Read through the ledger's own reader, so the
+    test holds the real commit's shape, not a hand-built count."""
+    pending = replace(
+        _pending(
+            "AlobarQuest/infraops-mcp-server",
+            172,
+            GROUPED_TITLE,
+            dependency=None,
+            ecosystem=None,
+            update_type=None,
+            checks=checks,
+            concluded_at=SETTLED,
+        ),
+        update=update_metadata(GROUPED_MESSAGE, GROUPED_REF),
+    )
+
+    route = _consider(pending, RULE, PACKAGES, NOW, holds=())
+
+    assert route.action == "skip" and route.detail.startswith("grouped"), route.detail
+    assert "9 dependency update(s) in the minor-and-patch group" in route.detail, route.detail
+    assert not route.key, route.key
+
+
+def test_a_one_entry_group_is_skipped_rather_than_ambiguous() -> None:
+    """infraops-mcp-server#70's shape: the trailer says semver-patch, the title's group suffix
+    leaves it no delta, and only the group field tells this from a real disagreement."""
+    pending = replace(
+        _pending(
+            "AlobarQuest/infraops-mcp-server",
+            70,
+            ONE_ENTRY_GROUP_TITLE,
+            dependency=None,
+            ecosystem=None,
+            update_type=None,
+            checks=FAILED,
+            concluded_at=SETTLED,
+        ),
+        update=update_metadata(ONE_ENTRY_GROUP_MESSAGE, "dependabot/npm_and_yarn/tsx-4.23.9"),
+    )
+
+    route = _consider(pending, RULE, PACKAGES, NOW, holds=())
+
+    assert route.action == "skip" and route.detail.startswith("grouped"), route.detail
 
 
 CANCELLED = (Check(name="Quality", conclusion="cancelled", run=1),)
