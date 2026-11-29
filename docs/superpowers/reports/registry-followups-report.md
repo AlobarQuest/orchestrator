@@ -32,14 +32,18 @@ I confirmed the facts in vps-backup at its working copy, reading only:
 - `ovh-backup-check.sh:113` is `observe_init "snapshot:ovh-vps" backup production`, the subject.
 - `ovh-backup-check.sh:10-11` names the subject `snapshot:ovh-vps` as the successor to
   `hetzner-snapshot.sh`'s signal and says the name is permanent.
-- `ovh-backup-check.sh:13-14` names the Healthchecks check `ovh-backup-check` and says the ping and
+- `ovh-backup-check.sh:50` sets `HC_CHECK_NAME="ovh-backup-check"`, and `:13-14` says the ping and
   the observation are both best-effort and outside the result code.
-- `observe-run.sh:55-58`: `OBSERVE_SOURCE_SYSTEM="recovery_floor"`,
+- `observe-run.sh:56-59`: `OBSERVE_SOURCE_SYSTEM="recovery_floor"`,
   `OBSERVE_CREDENTIAL_KEY_ID` defaults to `orchestrator-drift-reporter`, and
   `BWS_OBSERVE_SECRET_ID` defaults to `8998c4ea-453c-4ae1-9b5c-b49500b8dacc`, the row's `bws_uuid`.
 - Neither the script nor `com.devon.ovh-backup-check.plist` overrides any `OBSERVE_*` or
   `BWS_OBSERVE_*` default. The plist's `EnvironmentVariables` holds only `PATH` and `HOME`, and its
   `StartCalendarInterval` is Hour 9, Minute 0 with no weekday, which is daily.
+
+- `~/Library/Logs/vps-backup-launchd.log` lines 13650, 13738 and 13828: the orchestrator recorded
+  the script's `recovery_floor` / `snapshot:ovh-vps` observation at 09:00 New York on 2026-11-26,
+  2026-11-27 and 2026-11-28 (`observation recorded: id=…`), not a WARN.
 
 So the script posts under this credential with this source and subject: no stop point applies.
 
@@ -53,6 +57,12 @@ What the row changes, read in the code:
   `rotation_proposer/standing_approval.py:90` puts `runtime-fetch` in `NO_COPY_KINDS`, so
   `no_new_copy` doesn't count it as a written copy, and `destinations` is in
   `REVISED_PROFILE_FIELDS`, so `proposer_revised` allows the change.
+- Registry drift alone writes nothing. `rotation_proposer/cli.py` `_decide` acts only on a due
+  credential: then an approved revision whose destinations differ from the registry is revised
+  (`_ADVANCE`), and one a rotation record already names is never revised from under it. So the
+  row reaches the next due rotation's revision, and the plan it derives doesn't change, because the
+  row already has eight `runtime-fetch` readers (`test_adapter_class.py` decomposes this row and
+  passes).
 - No live unit is affected: the D-48 B pass for this credential finished at unit-verifier
   iteration 372, per the handoff.
 
@@ -77,7 +87,8 @@ adapter merged as `13cc544d` (#826); Open item 13 was answered A for both keys (
 sds-hq `state/decisions.md`); both rows are `rotated_by_sds = false` (`.cred-consumers.toml` 1212
 and 1315 before my edit); and Amendment 35's exit checks (6189-6197) come "each before a row's
 `rotated_by_sds = true`". I edited no ADR-0055 text. No exit manifest or test pins ADR-0059's text
-(grepped `wave-exit-manifest.toml`, `exit-criteria-claims.toml` and `tests/`).
+(grepped `wave-exit-manifest.toml`, `exit-criteria-claims.toml` and `tests/` for the ADR's file name; the green `make check`, which
+runs the manifest and claims tests, is the evidence).
 
 ### Item 3: the `coolify-change-window-token` comment
 
@@ -159,7 +170,11 @@ asserts the clones and the written list, not the header).
   `SECURITY_STANDARDS_DIR` at the fixture and `PGTZ=UTC`): ruff and ruff format clean, pyright 0
   errors, pytest **15413 passed, 1 skipped (15414 collected)**, exit 0.
 - `code-standards risk --repo .`: `normal`, so no vendor review is required.
-- `/code-review` (low): no findings.
+- `/code-review` (low) on `origin/main...HEAD`: no findings. A first run named `main...HEAD`, and
+  local `main` was behind `origin/main`, so it reviewed other merged work too; I reran it on the
+  right range.
+- `make check` started before the report file existed. The PR's CI covers the full tree,
+  including the layer manifest for the new report (see the PR's checks).
 
 ## Files changed
 
@@ -190,9 +205,16 @@ asserts the clones and the written list, not the header).
    seen only by the Mac's list. D-86 item 3 kept registries outside the executor's four out of the
    D-48 B pass, so this is HQ's to weigh, not a defect I fixed. Adding localops or sds-hq would
    need a credential (both are private); security-standards is public.
-3. The row's read depends on `observe-run.sh`'s posts, which are best-effort. A day with a failed
-   post leaves the retire waiting until a later post lands, which is the readers' designed
-   behaviour (`readers.py` "A read that can't be made never counts as switched").
+3. The row's read depends on `observe-run.sh`'s posts, which are best-effort. A failed post leaves
+   the retire waiting for a later one. If the subject posts nothing for 15 days (`readers.py`
+   `LOOKBACK`), the read is a `ReadError`, and the executor refuses the unit before its claim
+   (`readers.py` 387-390): a backup-check outage of that length holds this bearer's rotation. The
+   same holds for the row's seven other `recovery_floor` readers.
+4. **ADR-0059's paragraph still says the keys join the hand-rotated set** (lines 663-664, "Both
+   App keys join ADR-0055's hand-rotated set") and that Devon rotates both "in the same sitting"
+   (667-668), beside the corrected sentence. Amendment 35's "Passages it governs" table says under
+   Open item 13 A (answered, D-84) the keys leave the hand-rotated set. The handoff scoped the edit
+   to one sentence, so I left the rest; it needs its own correction.
 
 ## Standards followed
 
